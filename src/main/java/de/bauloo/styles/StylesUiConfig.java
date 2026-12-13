@@ -64,6 +64,14 @@ public final class StylesUiConfig {
     public static boolean skyComet = false;
     public static boolean skyConstellations = false;
     public static boolean skyBlood = false;
+    /** the second set of sky effects (SkyExtras) */
+    public static boolean skyFireworks = false;
+    public static boolean skySleigh = false;
+    public static boolean skySnow = false;
+    public static boolean skyPlanet = false;
+    public static boolean skyNebula = false;
+    public static boolean skyLanterns = false;
+    public static boolean skyHalo = false;
     /** Totem Pop: the particle cloud when a totem pops. 0 = vanilla glitter, 1 = pixel plus signs */
     public static int totemPartStyle = 0;
     /** how many particles: 0 off, 1 less (25%), 2 mid (50%), 3 normal */
@@ -80,6 +88,33 @@ public final class StylesUiConfig {
     public static int hitboxColor = 0xB388FF;
     /** Crosshair in its own colour instead of the inverted white one. */
     public static boolean crosshairCustom = false;
+    /** crosshair shape: 0 premade, 1 drawn, 2 vanilla (StylesCrosshair.MODES) */
+    public static int crosshairMode = 2;
+    public static String crosshairPremade = "Gap";
+    /** the drawn crosshair, 15 x 15 pixels as "0"/"1", row by row */
+    public static String crosshairPixels = "";
+    /** colours of the drawn crosshair from Draw your own: 6 hex per pixel, "------" = the crosshair colour */
+    public static String crosshairPixelColors = "";
+    /** a dark edge around a premade or drawn crosshair, so it shows on every background */
+    public static boolean crosshairOutline = true;
+    /** pixels per side of the drawn crosshair: 15 (like vanilla) or 31 (same size, half as thick lines) */
+    public static int crosshairRes = 15;
+    /** crosshair effects (Draw your own > Crosshair), see CrosshairFx */
+    public static boolean xfxRing = false;
+    public static boolean xfxRed = false;
+    public static boolean xfxHit = false;
+    public static boolean xfxGlow = false;
+    public static boolean xfxRainbow = false;
+    public static boolean xfxSpin = false;
+    public static boolean xfxBreathe = false;
+    public static boolean xfxSpread = false;
+    /** Menu Background: the video / GIF behind the title screen (full path, "" = vanilla panorama), see MenuBackground */
+    public static String menuBg = "";
+    public static boolean menuBgOn = true;
+    /** 0-80: how much darker the background is drawn */
+    public static int menuBgDarken = 0;
+    /** 0-100: volume of the background's own sound (video audio / scene music), see MenuBgAudio */
+    public static int menuBgVolume = 50;
     public static int crosshairColor = 0xB388FF;
     /** Block Outline: solid lines around the targeted block, own colour and thickness. */
     public static boolean blockOutlineCustom = false;
@@ -149,6 +184,18 @@ public final class StylesUiConfig {
     public static float spotifyY = -1;
     /** size of the music card, 0.5 to 1.5 */
     public static float spotifyScale = 1.0F;
+    /** lyrics: 0 off, 1 on (old values 2/3 were styles, they count as on) */
+    public static int spotifyLyrics = 0;
+    /** font of the Spotify card and its lyrics: 0 Poppins, 1 Minecraft, 2 Uniform (SpotifyHud.FONTS) */
+    public static int spotifyFont = 0;
+    /** where the lyrics are: 0 under the card, 1 big in the sky, 2 floating in front of you (SkyLyrics.WHERE) */
+    public static int spotifyLyricsWhere = 0;
+    /** sky lyrics turn with you (off: a line stays where it appeared) */
+    public static boolean spotifyLyricsFollow = false;
+    /** colours of the lyrics in the world (SkyLyrics.LOOKS) */
+    public static int spotifyLyricsLook = 0;
+    /** font of the lyrics in the world (SkyLyrics.FONTS) */
+    public static int spotifyLyricsFont = 11;
     /** Fire (screen, burning mobs and fire blocks) in its own colour. */
     public static boolean fireCustom = false;
     public static int fireColor = 0x75D4FF;
@@ -158,6 +205,8 @@ public final class StylesUiConfig {
     public static boolean earlyAccess = true;
     /** Inventory tab: inventory and chests open without the dark veil and blur behind them */
     public static boolean invClearBackground = false;
+    /** Extras > Hide My Armor: your own armor is not drawn (only on your screen) */
+    public static boolean hideMyArmor = false;
     /** a white box around every cobweb near you (switch in the Cobwebs tab) */
     public static boolean cobwebOutline = false;
     /** time changer: your own time of day on your screen (ticks), -1 = the server's */
@@ -168,10 +217,15 @@ public final class StylesUiConfig {
     public static boolean showInTab = true;
     /** the first-time tour of the menu was seen (or skipped) */
     public static boolean tourSeen;
-    /** Halloween 2026: the Halloween menu theme was switched on once for everyone (they can switch back) */
-    public static boolean halloween2026;
-    /** "World" menu theme: you from the front, the menu on the right, two blocks of the collection beside you */
-    public static boolean worldMenu;
+    /** bauloo only: the account he plays right now shows red in tab (his alts are white otherwise) */
+    public static boolean redHere;
+    /** Christmas 2026: the Christmas menu theme was switched on once for everyone (they can switch back) */
+    public static boolean christmas2026;
+    /** VIP trial (My Packs + Export, 14 days): when it started (ms) and on which Minecraft account (uuid) */
+    public static long trialStart;
+    public static String trialAccount = "";
+    /** end of the trial by the server's answer, on this PC's clock (0 = not asked yet) */
+    public static long trialUntil;
     /** the new version the update popup was already answered for, so it asks once per version */
     public static String updateSeen = "";
     /** the Bauloo Styles version that last ran on this PC (for "What's new") */
@@ -182,6 +236,7 @@ public final class StylesUiConfig {
     /** Cosmetics (only on your own player): key per slot or "none", their colour, cape on elytra */
     public static String cosCape = "none";
     public static String cosHead = "none";
+    public static String cosBack = "none";
     public static String cosAura = "none";
     public static String cosPet = "none";
     public static int cosColor = 0xB388FF;
@@ -212,8 +267,10 @@ public final class StylesUiConfig {
      */
     private static final Set<String> MENU_KEYS = Set.of("accent", "background", "opacity", "glow", "brackets",
             "hints", "themesTab", "favorites", "presetExtras", "presetBackup",
-            "spotifyX", "spotifyY", "spotifyScale", "earlyAccess", "timeOverride", "updateSeen", "lastVersion", "invClearBackground", "showInTab", "tourSeen", "halloween2026", "worldMenu",
-            "cosCape", "cosHead", "cosAura", "cosPet", "cosColor", "cosRainbow", "cosCapeElytra", "cosCapeTint",
+            "spotifyX", "spotifyY", "spotifyScale", "spotifyLyrics", "spotifyFont", "spotifyLyricsWhere", "spotifyLyricsFollow", "spotifyLyricsLook", "spotifyLyricsFont", "earlyAccess", "timeOverride", "updateSeen", "lastVersion", "invClearBackground", "showInTab", "tourSeen", "redHere", "christmas2026", "trialStart", "trialAccount", "trialUntil",
+            // the background is a file on this PC: a preset must not carry its path or switch yours off
+            "menuBg", "menuBgOn", "menuBgDarken", "menuBgVolume",
+            "cosCape", "cosHead", "cosBack", "cosAura", "cosPet", "cosColor", "cosRainbow", "cosCapeElytra", "cosCapeTint",
             // how big the totem pops is your own feel: most presets only carry the default 100
             "totemPopSize");
 
@@ -279,21 +336,21 @@ public final class StylesUiConfig {
         }
         loaded = true;
         loadFile();
-        halloweenOnce();
+        christmasOnce();
     }
 
-    /** Around Halloween 2026 everyone gets the Halloween menu theme once; picking another theme after that sticks. */
-    private static void halloweenOnce() {
-        if (halloween2026) {
+    /** From 1 to 27 December 2026 everyone gets the Christmas menu theme once; another theme after that sticks. */
+    private static void christmasOnce() {
+        if (christmas2026) {
             return;
         }
         java.time.LocalDate today = java.time.LocalDate.now();
-        if (today.isBefore(java.time.LocalDate.of(2026, 10, 25)) || today.isAfter(java.time.LocalDate.of(2026, 11, 3))) {
+        if (today.isBefore(java.time.LocalDate.of(2026, 12, 1)) || today.isAfter(java.time.LocalDate.of(2026, 12, 27))) {
             return;
         }
-        halloween2026 = true;
+        christmas2026 = true;
         for (StylesTheme.Preset preset : StylesTheme.PRESETS) {
-            if (preset.background() == StylesTheme.Background.HALLOWEEN) {
+            if (preset.background() == StylesTheme.Background.CHRISTMAS) {
                 accent = preset.accent();
                 background = preset.background();
             }
@@ -322,6 +379,9 @@ public final class StylesUiConfig {
             background = StylesTheme.Background.valueOf(p.getProperty("background", DEFAULT_BACKGROUND.name()));
         } catch (IllegalArgumentException ignored) {
             background = DEFAULT_BACKGROUND;
+            if (accent == 0xFF8A1F) {
+                accent = DEFAULT_ACCENT;   // the Halloween theme is gone: its orange goes with it
+            }
         }
         if (background == StylesTheme.Background.NAVY) {
             // the old Ice look is gone (1.5.3): it is the neutral Glass now
@@ -391,6 +451,13 @@ public final class StylesUiConfig {
         skyComet = Boolean.parseBoolean(p.getProperty("skyComet", "false"));
         skyConstellations = Boolean.parseBoolean(p.getProperty("skyConstellations", "false"));
         skyBlood = Boolean.parseBoolean(p.getProperty("skyBlood", "false"));
+        skyFireworks = Boolean.parseBoolean(p.getProperty("skyFireworks", "false"));
+        skySleigh = Boolean.parseBoolean(p.getProperty("skySleigh", "false"));
+        skySnow = Boolean.parseBoolean(p.getProperty("skySnow", "false"));
+        skyPlanet = Boolean.parseBoolean(p.getProperty("skyPlanet", "false"));
+        skyNebula = Boolean.parseBoolean(p.getProperty("skyNebula", "false"));
+        skyLanterns = Boolean.parseBoolean(p.getProperty("skyLanterns", "false"));
+        skyHalo = Boolean.parseBoolean(p.getProperty("skyHalo", "false"));
         totemPartCustom = Boolean.parseBoolean(p.getProperty("totemPartCustom", "false"));
         totemPartRainbow = Boolean.parseBoolean(p.getProperty("totemPartRainbow", "false"));
         totemPartShort = Boolean.parseBoolean(p.getProperty("totemPartShort", "false"));
@@ -407,6 +474,36 @@ public final class StylesUiConfig {
         }
         hitboxCustom = Boolean.parseBoolean(p.getProperty("hitboxCustom", "false"));
         crosshairCustom = Boolean.parseBoolean(p.getProperty("crosshairCustom", "false"));
+        try {
+            crosshairMode = Math.max(0, Math.min(2, Integer.parseInt(p.getProperty("crosshairMode", "2"))));
+        } catch (NumberFormatException ignored) {
+            crosshairMode = 2;
+        }
+        crosshairPremade = p.getProperty("crosshairPremade", "Gap");
+        crosshairPixels = p.getProperty("crosshairPixels", "").replaceAll("[^01]", "");
+        crosshairPixelColors = p.getProperty("crosshairPixelColors", "").replaceAll("[^0-9A-Fa-f-]", "");
+        crosshairOutline = Boolean.parseBoolean(p.getProperty("crosshairOutline", "true"));
+        crosshairRes = "31".equals(p.getProperty("crosshairRes", "15")) ? 31 : 15;
+        xfxRing = Boolean.parseBoolean(p.getProperty("xfxRing", "false"));
+        xfxRed = Boolean.parseBoolean(p.getProperty("xfxRed", "false"));
+        xfxHit = Boolean.parseBoolean(p.getProperty("xfxHit", "false"));
+        xfxGlow = Boolean.parseBoolean(p.getProperty("xfxGlow", "false"));
+        xfxRainbow = Boolean.parseBoolean(p.getProperty("xfxRainbow", "false"));
+        xfxSpin = Boolean.parseBoolean(p.getProperty("xfxSpin", "false"));
+        xfxBreathe = Boolean.parseBoolean(p.getProperty("xfxBreathe", "false"));
+        xfxSpread = Boolean.parseBoolean(p.getProperty("xfxSpread", "false"));
+        menuBg = p.getProperty("menuBg", "");
+        menuBgOn = Boolean.parseBoolean(p.getProperty("menuBgOn", "true"));
+        try {
+            menuBgDarken = Math.max(0, Math.min(80, Integer.parseInt(p.getProperty("menuBgDarken", "0"))));
+        } catch (NumberFormatException e) {
+            menuBgDarken = 0;
+        }
+        try {
+            menuBgVolume = Math.max(0, Math.min(100, Integer.parseInt(p.getProperty("menuBgVolume", "50"))));
+        } catch (NumberFormatException e) {
+            menuBgVolume = 50;
+        }
         blockOutlineCustom = Boolean.parseBoolean(p.getProperty("blockOutlineCustom", "false"));
         killEffect = p.getProperty("killEffect", "off");
         maceEffect = p.getProperty("maceEffect", "off");
@@ -415,8 +512,8 @@ public final class StylesUiConfig {
         } catch (NumberFormatException e) {
             maceColor = 0xFF8A2A;
         }
-        if ("shatter".equals(killEffect)) {
-            killEffect = "off"; // Shatter was removed (it crashed some games)
+        if (!KillEffect.valid(killEffect)) {
+            killEffect = "off"; // an effect that was removed (Shatter, the Christmas ones)
         }
         killOnlyMine = Boolean.parseBoolean(p.getProperty("killOnlyMine", "true"));
         killSound = Boolean.parseBoolean(p.getProperty("killSound", "false"));
@@ -496,6 +593,26 @@ public final class StylesUiConfig {
         }
         spotifyHud = Boolean.parseBoolean(p.getProperty("spotifyHud", "false"));
         spotifyPopup = Boolean.parseBoolean(p.getProperty("spotifyPopup", "false"));
+        try {
+            spotifyLyrics = Math.max(0, Math.min(1, Integer.parseInt(p.getProperty("spotifyLyrics", "0"))));
+        } catch (NumberFormatException ignored) {
+            spotifyLyrics = 0;
+        }
+        try {
+            spotifyFont = Math.max(0, Math.min(2, Integer.parseInt(p.getProperty("spotifyFont", "0"))));
+        } catch (NumberFormatException ignored) {
+            spotifyFont = 0;
+        }
+        try {
+            spotifyLyricsWhere = 0; // sky / float lyrics removed, always under the card
+            spotifyLyricsLook = Math.max(0, Math.min(SkyLyrics.LOOKS.length - 1, Integer.parseInt(p.getProperty("spotifyLyricsLook", "0"))));
+            spotifyLyricsFont = Math.max(0, Math.min(SkyLyrics.FONTS.length - 1, Integer.parseInt(p.getProperty("spotifyLyricsFont", "11"))));
+        } catch (NumberFormatException ignored) {
+            spotifyLyricsWhere = 0;
+            spotifyLyricsLook = 0;
+            spotifyLyricsFont = 11;
+        }
+        spotifyLyricsFollow = Boolean.parseBoolean(p.getProperty("spotifyLyricsFollow", "false"));
         watermark = Boolean.parseBoolean(p.getProperty("watermark", "true"));
         watermarkStyle = "2".equals(p.getProperty("watermarkStyle", "1")) ? 2 : 1;
         socialLogo = p.getProperty("socialLogo", "off");
@@ -525,6 +642,7 @@ public final class StylesUiConfig {
         lastVersion = p.getProperty("lastVersion", "");
         lastNotes = p.getProperty("lastNotes", "");
         invClearBackground = Boolean.parseBoolean(p.getProperty("invClearBackground", "false"));
+        hideMyArmor = Boolean.parseBoolean(p.getProperty("hideMyArmor", "false"));
         cobwebOutline = Boolean.parseBoolean(p.getProperty("cobwebOutline", "false"));
         try {
             timeOverride = Math.max(-1, Math.min(23999, Integer.parseInt(p.getProperty("timeOverride", "-1"))));
@@ -538,10 +656,22 @@ public final class StylesUiConfig {
         }
         showInTab = Boolean.parseBoolean(p.getProperty("showInTab", "true"));
         tourSeen = Boolean.parseBoolean(p.getProperty("tourSeen", "false"));
-        halloween2026 = Boolean.parseBoolean(p.getProperty("halloween2026", "false"));
-        worldMenu = Boolean.parseBoolean(p.getProperty("worldMenu", "false"));
+        redHere = Boolean.parseBoolean(p.getProperty("redHere", "false"));
+        christmas2026 = Boolean.parseBoolean(p.getProperty("christmas2026", "false"));
+        try {
+            trialStart = Long.parseLong(p.getProperty("trialStart", "0"));
+        } catch (NumberFormatException e) {
+            trialStart = 0;
+        }
+        trialAccount = p.getProperty("trialAccount", "");
+        try {
+            trialUntil = Long.parseLong(p.getProperty("trialUntil", "0"));
+        } catch (NumberFormatException e) {
+            trialUntil = 0;
+        }
         cosCape = p.getProperty("cosCape", "none");
         cosHead = p.getProperty("cosHead", "none");
+        cosBack = p.getProperty("cosBack", "none");
         cosAura = p.getProperty("cosAura", "none");
         cosPet = p.getProperty("cosPet", "none");
         cosRainbow = Boolean.parseBoolean(p.getProperty("cosRainbow", "false"));
@@ -733,6 +863,13 @@ public final class StylesUiConfig {
         p.setProperty("skyComet", String.valueOf(skyComet));
         p.setProperty("skyConstellations", String.valueOf(skyConstellations));
         p.setProperty("skyBlood", String.valueOf(skyBlood));
+        p.setProperty("skyFireworks", String.valueOf(skyFireworks));
+        p.setProperty("skySleigh", String.valueOf(skySleigh));
+        p.setProperty("skySnow", String.valueOf(skySnow));
+        p.setProperty("skyPlanet", String.valueOf(skyPlanet));
+        p.setProperty("skyNebula", String.valueOf(skyNebula));
+        p.setProperty("skyLanterns", String.valueOf(skyLanterns));
+        p.setProperty("skyHalo", String.valueOf(skyHalo));
         p.setProperty("totemPartStyle", String.valueOf(totemPartStyle));
         p.setProperty("totemPartAmount", String.valueOf(totemPartAmount));
         p.setProperty("totemPartSize", String.valueOf(totemPartSize));
@@ -743,6 +880,24 @@ public final class StylesUiConfig {
         p.setProperty("hitboxCustom", String.valueOf(hitboxCustom));
         p.setProperty("hitboxColor", String.format("%06X", hitboxColor & 0xFFFFFF));
         p.setProperty("crosshairCustom", String.valueOf(crosshairCustom));
+        p.setProperty("crosshairMode", String.valueOf(crosshairMode));
+        p.setProperty("crosshairPremade", crosshairPremade);
+        p.setProperty("crosshairPixels", crosshairPixels);
+        p.setProperty("crosshairPixelColors", crosshairPixelColors);
+        p.setProperty("crosshairOutline", String.valueOf(crosshairOutline));
+        p.setProperty("crosshairRes", String.valueOf(crosshairRes));
+        p.setProperty("xfxRing", String.valueOf(xfxRing));
+        p.setProperty("xfxRed", String.valueOf(xfxRed));
+        p.setProperty("xfxHit", String.valueOf(xfxHit));
+        p.setProperty("xfxGlow", String.valueOf(xfxGlow));
+        p.setProperty("xfxRainbow", String.valueOf(xfxRainbow));
+        p.setProperty("xfxSpin", String.valueOf(xfxSpin));
+        p.setProperty("xfxBreathe", String.valueOf(xfxBreathe));
+        p.setProperty("xfxSpread", String.valueOf(xfxSpread));
+        p.setProperty("menuBg", menuBg);
+        p.setProperty("menuBgOn", String.valueOf(menuBgOn));
+        p.setProperty("menuBgDarken", String.valueOf(menuBgDarken));
+        p.setProperty("menuBgVolume", String.valueOf(menuBgVolume));
         p.setProperty("blockOutlineCustom", String.valueOf(blockOutlineCustom));
         p.setProperty("killEffect", killEffect);
         p.setProperty("maceEffect", maceEffect);
@@ -780,6 +935,12 @@ public final class StylesUiConfig {
         p.setProperty("fireHeight", String.valueOf(fireHeight));
         p.setProperty("spotifyHud", String.valueOf(spotifyHud));
         p.setProperty("spotifyPopup", String.valueOf(spotifyPopup));
+        p.setProperty("spotifyLyrics", String.valueOf(spotifyLyrics));
+        p.setProperty("spotifyFont", String.valueOf(spotifyFont));
+        p.setProperty("spotifyLyricsWhere", String.valueOf(spotifyLyricsWhere));
+        p.setProperty("spotifyLyricsFollow", String.valueOf(spotifyLyricsFollow));
+        p.setProperty("spotifyLyricsLook", String.valueOf(spotifyLyricsLook));
+        p.setProperty("spotifyLyricsFont", String.valueOf(spotifyLyricsFont));
         p.setProperty("watermark", String.valueOf(watermark));
         p.setProperty("watermarkStyle", String.valueOf(watermarkStyle));
         p.setProperty("socialLogo", socialLogo);
@@ -794,15 +955,20 @@ public final class StylesUiConfig {
         p.setProperty("lastVersion", lastVersion);
         p.setProperty("lastNotes", lastNotes);
         p.setProperty("invClearBackground", String.valueOf(invClearBackground));
+        p.setProperty("hideMyArmor", String.valueOf(hideMyArmor));
         p.setProperty("cobwebOutline", String.valueOf(cobwebOutline));
         p.setProperty("timeOverride", String.valueOf(timeOverride));
         p.setProperty("cobwebOutlineQuarters", String.valueOf(cobwebOutlineWidth));
         p.setProperty("showInTab", String.valueOf(showInTab));
         p.setProperty("tourSeen", String.valueOf(tourSeen));
-        p.setProperty("halloween2026", String.valueOf(halloween2026));
-        p.setProperty("worldMenu", String.valueOf(worldMenu));
+        p.setProperty("redHere", String.valueOf(redHere));
+        p.setProperty("christmas2026", String.valueOf(christmas2026));
+        p.setProperty("trialStart", String.valueOf(trialStart));
+        p.setProperty("trialAccount", trialAccount);
+        p.setProperty("trialUntil", String.valueOf(trialUntil));
         p.setProperty("cosCape", cosCape);
         p.setProperty("cosHead", cosHead);
+        p.setProperty("cosBack", cosBack);
         p.setProperty("cosAura", cosAura);
         p.setProperty("cosPet", cosPet);
         p.setProperty("cosColor", String.format("%06X", cosColor & 0xFFFFFF));

@@ -33,8 +33,13 @@ final class DevSkyTest {
     private static boolean kill;
     /** "pet": every pet one after another, seen from the front */
     private static boolean pet;
+    /** "xmascos": every Christmas cosmetic one after another, a screenshot of each */
+    private static boolean xmascos;
     /** "skyfx": all sky effects at night, looking north, east, south, west and up */
     private static boolean skyfx;
+    /** the second set (SkyExtras): fireworks, sleigh, snow, planet, nebula, lanterns, halo */
+    private static boolean skynew;
+    private static boolean skymenu;
     /** "draw": the draw menu with its 3D preview, small and big, for an item, a block and the anchor */
     private static boolean draw;
     /** "menu": the styles menu, a screenshot of its first page (for mockups) */
@@ -42,15 +47,32 @@ final class DevSkyTest {
     /** "menu plain": the menu without the tour on top */
     private static boolean plain;
     /** "menu plain world": the menu in the World theme on the platform */
-    private static boolean worldTheme;
+    /** "xmas": the menu in the Christmas theme (with "menu plain") */
+    private static boolean xmas;
     /** "menu aichat": the AI chat window with an example */
     private static boolean aiTest;
     /** "mace": every mace effect on a flat field, a few screenshots of each */
     private static boolean mace;
     /** "front": you in third person from the front on the platform, one screenshot (for mockups) */
     private static boolean front;
+    /** "lyrics": the Spotify card with made-up test lines, every lyrics style, a few screenshots each */
+    private static boolean lyrics;
+    /** "drawx": Draw your own with the crosshair target */
+    private static boolean drawXhair;
+    /** "cos3d": the 3D cosmetics, two screenshots each, then the menu page */
+    private static boolean cos3d;
+    /** "xhair": the crosshair as Circle (premade), as a drawn one and vanilla, one screenshot each */
+    private static boolean xhair;
+    /** "skyhand": a sword in the hand, the sky pack off and on again (like changing the sky), screenshots of the hand */
+    private static boolean skyhand;
+    /** "skysong": the lyrics in the world - Sky Aurora, Sky Sunset, Float - a few screenshots each */
+    private static boolean skysong;
+    /** "wheel": the quick wheel with five test looks, pointing at two of them, then using one */
+    private static boolean wheel;
     private static final float[][] LOOKS = {{180, -22}, {-12, -62}, {0, -88}, {90, -28}};
-    private static final String[] KILLS = {"ufo", "blackhole", "meteor", "grave", "snap", "rocket", "anvil", "tornado", "freeze"};
+    /** skynew: ahead (fireworks, sleigh, lanterns), the planet, the nebula, straight up (moon halo), level (snow) */
+    private static final float[][] NEW_LOOKS = {{180, -24}, {180, -24}, {-30, -36}, {70, -50}, {0, -88}, {180, 4}};
+    private static String[] KILLS = {"ufo", "blackhole", "meteor", "grave", "snap", "rocket", "anvil", "tornado", "freeze"};
 
     private static void totemCloud(net.minecraft.client.MinecraftClient c) {
         net.minecraft.util.math.Vec3d at = c.player.getEyePos().add(c.player.getRotationVector().multiply(3));
@@ -73,20 +95,40 @@ final class DevSkyTest {
             outline = mode.contains("outline");
             totem = mode.contains("totem");
             kill = mode.contains("kill");
+            if (mode.contains("killsimple")) {
+                KILLS = new String[]{"blacklightning", "thunderstorm", "frostbolt", "sworddrop"};
+            }
+            if (mode.contains("killnew")) {
+                KILLS = new String[]{"dragon", "reaper", "blades", "katana"};
+                pitch = 12.0F;
+            }
             pet = mode.contains("pet");
-            skyfx = mode.contains("skyfx");
+            cos3d = mode.contains("cos3d");
+            xmascos = mode.contains("xmascos");
+            if (xmascos || cos3d) {
+                pitch = 8.0F;
+            }
+            skynew = mode.contains("skynew");
+            skymenu = mode.contains("skymenu");
+            skyfx = mode.contains("skyfx") || skynew;
             draw = mode.contains("draw");
+            drawXhair = mode.contains("drawx");
             menu = mode.contains("menu");
             plain = mode.contains("plain");
-            worldTheme = mode.contains("world");
-            if (worldTheme) {
-                StylesUiConfig.worldMenu = true;
-                pitch = 0.0F;
+            xmas = mode.contains("xmas");
+            if (xmas) {
+                StylesUiConfig.accent = 0xE8364F;
+                StylesUiConfig.background = StylesTheme.Background.CHRISTMAS;
             }
             aiTest = mode.contains("aichat");
             plain |= aiTest;
             mace = mode.contains("mace");
             front = mode.contains("front");
+            lyrics = mode.contains("lyrics");
+            xhair = mode.contains("xhair");
+            skyhand = mode.contains("skyhand");
+            skysong = mode.contains("skysong");
+            wheel = mode.contains("wheel");
             if (front) {
                 pitch = 5.0F;
             }
@@ -147,33 +189,12 @@ final class DevSkyTest {
             c.options.hudHidden = true;
             if (menu) {
                 int s = t[0] - t[1] - 40;
-                if (worldTheme && t[0] - t[1] == 10 && c.getServer() != null) {
-                    // a free platform high up, so the blocks beside you stand on something
-                    java.util.UUID id = c.player.getUuid();
-                    net.minecraft.util.math.BlockPos base = c.player.getBlockPos().up(40);
-                    c.getServer().execute(() -> {
-                        var w = c.getServer().getOverworld();
-                        for (int dx = -6; dx <= 6; dx++) {
-                            for (int dz = -6; dz <= 6; dz++) {
-                                w.setBlockState(base.add(dx, 0, dz), net.minecraft.block.Blocks.SMOOTH_STONE.getDefaultState());
-                            }
-                        }
-                        var p = c.getServer().getPlayerManager().getPlayer(id);
-                        if (p != null) {
-                            p.requestTeleport(base.getX() + 0.5, base.getY() + 1, base.getZ() + 0.5);
-                        }
-                    });
-                }
-                if (worldTheme) {
-                    c.player.setYaw(-90.0F);
-                    c.player.setPitch(0.0F);
-                    c.player.setBodyYaw(-90.0F);
-                    c.player.setHeadYaw(-90.0F);
-                }
                 if (s == 0) {
                     c.setScreen(new BaulooStylesConfigScreen(null));
                 } else if (s == 20 && c.currentScreen instanceof BaulooStylesConfigScreen b) {
                     b.auditShow(0);
+                } else if ((xmas || skymenu) && s == 60 && c.currentScreen instanceof BaulooStylesConfigScreen b) {
+                    b.testExtra(skymenu ? "SKYFX" : "CROSSHAIR");
                 } else if (s == 30 && c.currentScreen instanceof BaulooStylesConfigScreen b && aiTest) {
                     b.testAi();
                 } else if (s == 30 && c.currentScreen instanceof BaulooStylesConfigScreen b && !plain) {
@@ -196,7 +217,7 @@ final class DevSkyTest {
             }
             if (draw) {
                 int s = t[0] - t[1] - 40;
-                int[] targets = {2, 0, 3};
+                int[] targets = drawXhair ? new int[]{7} : new int[]{2, 0, 3};
                 int n = s / 60;
                 int k = s % 60;
                 if (s < 0) {
@@ -216,7 +237,7 @@ final class DevSkyTest {
                 }
                 return;
             }
-            if (c.currentScreen != null) {
+            if (c.currentScreen != null && !skysong && !cos3d && !(c.currentScreen instanceof StylesWheel.WheelScreen)) {
                 c.setScreen(null);   // the pause menu when the window loses focus
             }
             if (crystal && t[0] - t[1] == 20 && c.getServer() != null) {
@@ -256,7 +277,7 @@ final class DevSkyTest {
                     }
                 });
             }
-            if ((outline || pet || skyfx || front || worldTheme) && t[0] - t[1] == 10 && c.getServer() != null) {
+            if ((outline || pet || skyfx || front || xmascos || cos3d) && t[0] - t[1] == 10 && c.getServer() != null) {
                 // a free platform high up, so the camera behind the player has room
                 java.util.UUID id = c.player.getUuid();
                 net.minecraft.util.math.BlockPos base = c.player.getBlockPos().up(40);
@@ -267,6 +288,7 @@ final class DevSkyTest {
                             w.setBlockState(base.add(dx, 0, dz), net.minecraft.block.Blocks.SMOOTH_STONE.getDefaultState());
                         }
                     }
+                    if (xmascos) { StylesUiConfig.timeOverride = 3000; }
                     var p = c.getServer().getPlayerManager().getPlayer(id);
                     if (p != null) {
                         p.requestTeleport(base.getX() + 0.5, base.getY() + 1, base.getZ() + 0.5);
@@ -283,7 +305,8 @@ final class DevSkyTest {
             }
             if (skyfx) {
                 int s0 = Math.max(0, t[0] - t[1] - WAIT);
-                float[] look = LOOKS[Math.min(LOOKS.length - 1, s0 / 60)];
+                float[][] looks = skynew ? NEW_LOOKS : LOOKS;
+                float[] look = looks[Math.min(looks.length - 1, s0 / 60)];
                 c.player.setYaw(look[0]);
                 c.player.setPitch(look[1]);
             } else {
@@ -325,18 +348,102 @@ final class DevSkyTest {
                     StylesUiConfig.skyTwinkle = StylesUiConfig.skyComet = StylesUiConfig.skyConstellations = true;
                     StylesUiConfig.skyBlood = false;
                     StylesUiConfig.skyAurora = false;
+                    if (skynew) {
+                        StylesUiConfig.skyShooting = StylesUiConfig.skyShower = StylesUiConfig.skyMilky = false;
+                        StylesUiConfig.skyTwinkle = StylesUiConfig.skyComet = StylesUiConfig.skyConstellations = false;
+                        StylesUiConfig.skyFireworks = StylesUiConfig.skySleigh = StylesUiConfig.skySnow = StylesUiConfig.skyPlanet = true;
+                        StylesUiConfig.skyNebula = StylesUiConfig.skyLanterns = StylesUiConfig.skyHalo = true;
+                    }
                     SkyEffects.preview();
                 }
                 if (s % 60 == 0 && s > 0) {
                     SkyEffects.preview();
                 }
-                if (s / 60 >= LOOKS.length) {
+                if (skynew && s % 60 == 24 && s / 60 < NEW_LOOKS.length) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] skynew early screenshot {}", s / 60);
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
+                    });
+                }
+                if (s / 60 >= (skynew ? NEW_LOOKS.length : LOOKS.length)) {
                     BaulooStylesClient.LOGGER.info("[SkyTest] done");
                     c.scheduleStop();
                 } else if (s % 60 == 45) {
                     BaulooStylesClient.LOGGER.info("[SkyTest] skyfx screenshot {}", s / 60);
                     net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
                     });
+                }
+                return;
+            }
+            if (cos3d) {
+                String[][] all = {{"head", "demon_horns"}, {"head", "blood_crown"}, {"head", "thunder_crown"}, {"head", "thunder_crown"},
+                        {"head", "shadow_flame"}, {"head", "rune_circle"}, {"back", "twin_katanas"}, {"back", "spell_book"}};
+                int n = s / 50;
+                int k = s % 50;
+                c.options.hudHidden = true;
+                if (n >= all.length) {
+                    // the menu page: Back with the wings on, then Head
+                    int m = s - all.length * 50;
+                    try {
+                        if (m == 0 || m == 40) {
+                            StylesUiConfig.cosBack = "dragon_wings";
+                            StylesUiConfig.cosHead = "void_crown";
+                            BaulooStylesConfigScreen menu = new BaulooStylesConfigScreen(null);
+                            for (String f : new String[]{"cosmeticsView", "cosSlot"}) {
+                                java.lang.reflect.Field field = BaulooStylesConfigScreen.class.getDeclaredField(f);
+                                field.setAccessible(true);
+                                field.set(menu, f.equals("cosSlot") ? m == 0 ? Cosmetics.Slot.BACK : Cosmetics.Slot.HEAD : (Object) true);
+                            }
+                            c.setScreen(menu);
+                        }
+                    } catch (ReflectiveOperationException e) {
+                        BaulooStylesClient.LOGGER.warn("[SkyTest] menu", e);
+                    }
+                    if ((m == 20 || m == 60) && c.currentScreen instanceof BaulooStylesConfigScreen b) {
+                        b.hidePopup();
+                    }
+                    if (m == 30 || m == 70) {
+                        net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, "cos3d_menu_" + m + ".png", c.getFramebuffer(), 1, message -> {
+                        });
+                    } else if (m > 80) {
+                        BaulooStylesClient.LOGGER.info("[SkyTest] done");
+                        c.scheduleStop();
+                    }
+                } else if (k == 0) {
+                    boolean back = "back".equals(all[n][0]);
+                    c.options.setPerspective(back ? net.minecraft.client.option.Perspective.THIRD_PERSON_BACK : net.minecraft.client.option.Perspective.THIRD_PERSON_FRONT);
+                    StylesUiConfig.cosHead = back ? "none" : all[n][1];
+                    StylesUiConfig.cosBack = back ? all[n][1] : "none";
+                    StylesUiConfig.cosCape = "none";
+                    StylesUiConfig.cosAura = "none";
+                    StylesUiConfig.cosColor = 0x4A8DFF;
+                } else if (k == 25 || k == 39) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] cos3d {} {}", all[n][1], k);
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, String.format("cos3d_%d_%d.png", n, k), c.getFramebuffer(), 1, message -> {
+                    });
+                }
+                return;
+            }
+            if (xmascos) {
+                // every Christmas head, aura and cape one after another
+                String[][] all = {{"aura", "crow_flock"}, {"aura", "red_storm"}, {"aura", "autumn_wind"}, {"head", "storm_cloud"}, {"head", "kitsune_mask"}, {"head", "moon_kabuto"}, {"aura", "crow_flock"}, {"aura", "red_storm"}, {"aura", "autumn_wind"}, {"head", "storm_cloud"}, {"head", "kitsune_mask"}, {"head", "moon_kabuto"}};
+                int n = s / 50;
+                int k = s % 50;
+                c.options.hudHidden = true;
+                if (n < all.length) {
+                    if (k == 0) {
+                        boolean back = "cape".equals(all[n][0]);
+                        c.options.setPerspective(back ? net.minecraft.client.option.Perspective.THIRD_PERSON_BACK : net.minecraft.client.option.Perspective.THIRD_PERSON_FRONT);
+                        StylesUiConfig.cosHead = "head".equals(all[n][0]) ? all[n][1] : "none";
+                        StylesUiConfig.cosAura = "aura".equals(all[n][0]) ? all[n][1] : "none";
+                        StylesUiConfig.cosCape = back ? all[n][1] : "none";
+                    } else if ("red_storm".equals(all[n][1]) ? k > 8 && c.player.age % 24 == 4 : "storm_cloud".equals(all[n][1]) ? k > 8 && c.player.age % 60 == 20 || k == 40 : k == 40) {
+                        BaulooStylesClient.LOGGER.info("[SkyTest] xmas {} {}", n, all[n][1]);
+                        net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, String.format("xmas_%02d_%s.png", n, all[n][1]), c.getFramebuffer(), 1, message -> {
+                        });
+                    }
+                } else {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] done");
+                    c.scheduleStop();
                 }
                 return;
             }
@@ -370,6 +477,180 @@ final class DevSkyTest {
                 }
                 return;
             }
+            if (skysong) {
+                c.options.hudHidden = false;
+                int n = s / 80;
+                int k = s % 80;
+                if (n >= 4) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] done");
+                    c.scheduleStop();
+                } else if (n == 3) {
+                    // the settings: Spotify page with the font and look tiles
+                    if (k == 0) {
+                        BaulooStylesConfigScreen b = new BaulooStylesConfigScreen(null);
+                        c.setScreen(b);
+                        b.testExtra("SPOTIFY");
+                    } else if (k == 40) {
+                        BaulooStylesClient.LOGGER.info("[SkyTest] skysong menu screenshot");
+                        net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
+                        });
+                    }
+                } else if (k == 0) {
+                    StylesUiConfig.spotifyHud = true;
+                    StylesUiConfig.spotifyPopup = false;
+                    StylesUiConfig.spotifyLyrics = 1;
+                    StylesUiConfig.spotifyLyricsWhere = n == 2 ? 2 : 1;
+                    StylesUiConfig.spotifyLyricsLook = new int[]{0, 1, 8}[n];
+                    StylesUiConfig.spotifyLyricsFont = new int[]{11, 8, 11}[n];
+                    c.player.setPitch(n == 2 ? 10 : -8);
+                    SpotifyLyrics.test("we light the sky up tonight and we never come down again", "every single neon night", "nothing here is real");
+                } else if (k == 14 || k == 30 || k == 52) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] skysong screenshot {} tick {}", n, k);
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
+                    });
+                }
+                return;
+            }
+            if (wheel) {
+                c.options.hudHidden = false;
+                if (s == 0) {
+                    String[][] looks = {
+                            {"PvP Sweat", "CRYSTAL:crystal_purple", "SWORD:sword_lavander", "ANCHOR:anchor_lavander", "ARMOR:armor_sakura"},
+                            {"Ice", "CRYSTAL:crystal_aqua", "SWORD:sword_kesieblueberry", "DEEPSLATE:deepslate_ice", "SNOW:snow_ice"},
+                            {"Doge", "CRYSTAL:crystal_doge", "SWORD:sword_doge", "PICKAXE:pickaxe_doge", "INVENTORY:inventory_doge"},
+                            {"Red Night", "SNOW:snow_red", "STONE:stone_red", "GRASS:grass_red", "DEEPSLATE:deepslate_red"},
+                            {"Low Fire", "FIRE:fire_ultralow"},
+                            {"Blue", "CRYSTAL:crystal_blueberry", "DEEPSLATE:deepslate_blue"},
+                            {"Pink", "SNOW:snow_pink", "STONE:stone_pink"},
+                            {"Lavender", "CRYSTAL:crystal_lavender", "SWORD:sword_lavander"},
+                            {"Black", "GRASS:grass_black", "SNOW:snow_black"},
+                            {"White", "SNOW:snow_white", "STONE:stone_white"},
+                            {"Lime", "GRASS:grass_lime"}};
+                    for (String[] look : looks) {
+                        java.util.Map<BaulooStylesClient.Tab, String> styles = new java.util.EnumMap<>(BaulooStylesClient.Tab.class);
+                        for (int i = 1; i < look.length; i++) {
+                            String[] kv = look[i].split(":");
+                            styles.put(BaulooStylesClient.Tab.valueOf(kv[0]), kv[1]);
+                        }
+                        StylesPresets.add(look[0], styles, look[0].equals("PvP Sweat") ? StylesUiConfig.extras() : java.util.Map.of());
+                    }
+                    StylesWheel.testHold = true;
+                    StylesWheel.testMouse = new int[]{0, 0};
+                    c.setScreen(new StylesWheel.WheelScreen());
+                } else if (s == 10 && c.currentScreen instanceof StylesWheel.WheelScreen w) {
+                    w.testPage(1);
+                } else if (s == 15) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] wheel screenshot page 2");
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
+                    });
+                } else if (s == 18 && c.currentScreen instanceof StylesWheel.WheelScreen w) {
+                    w.testPage(0);
+                } else if (s == 25) {
+                    StylesWheel.testMouse = new int[]{60, -30};
+                } else if (s == 45) {
+                    StylesWheel.testMouse = new int[]{0, -60};
+                } else if (s == 80 && c.currentScreen instanceof StylesWheel.WheelScreen w) {
+                    w.testAnswer();
+                } else if (s == 20 || s == 40 || s == 60 || s == 75 || s == 150) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] wheel screenshot {}", s);
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
+                    });
+                } else if (s == 65) {
+                    StylesWheel.testHold = false;
+                } else if (s == 160 || s == 260) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] vanilla toggle, before: {}", VanillaView.on());
+                    VanillaView.toggle();
+                } else if (s == 240 || s == 340) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] vanilla screenshot, on: {}, wearing PvP: {}", VanillaView.on(), BaulooStylesConfigScreen.wearing(StylesPresets.all().get(0)));
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
+                    });
+                } else if (s > 350) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] done, wearing PvP: {}", BaulooStylesConfigScreen.wearing(StylesPresets.all().get(0)));
+                    c.scheduleStop();
+                }
+                return;
+            }
+            if (skyhand) {
+                c.options.hudHidden = false;
+                c.player.setPitch(-15.0F);
+                if (s == 0 && c.getServer() != null) {
+                    java.util.UUID id = c.player.getUuid();
+                    c.getServer().execute(() -> {
+                        var sp = c.getServer().getPlayerManager().getPlayer(id);
+                        if (sp != null) {
+                            sp.getInventory().setStack(0, new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_SWORD));
+                            sp.getInventory().setStack(1, new net.minecraft.item.ItemStack(net.minecraft.item.Items.ENDER_PEARL, 16));
+                            sp.getInventory().setSelectedSlot(0);
+                        }
+                    });
+                }
+                var packs = c.getResourcePackManager();
+                if (s == 30 || s == 280) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] skyhand screenshot {} sky layers {}", s, CustomSky.hasSky());
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
+                    });
+                } else if (s == 40 || s == 70) {
+                    // change the sky twice quickly: off, then on again (each reloads the textures)
+                    java.util.List<String> en = new java.util.ArrayList<>(packs.getEnabledIds());
+                    if (en.contains("file/skytest")) en.remove("file/skytest"); else en.add("file/skytest");
+                    packs.setEnabledProfiles(en);
+                    c.options.refreshResourcePacks(packs);
+                    c.reloadResources();
+                    BaulooStylesClient.LOGGER.info("[SkyTest] skyhand sky pack switched");
+                } else if (s == 250) {
+                    c.player.getInventory().setSelectedSlot(1);
+                } else if (s > 300) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] done");
+                    c.scheduleStop();
+                }
+                return;
+            }
+            if (xhair) {
+                c.options.hudHidden = false;
+                int n = s / 30;
+                int k = s % 30;
+                if (n >= 3) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] done");
+                    c.scheduleStop();
+                } else if (k == 0) {
+                    StylesUiConfig.crosshairCustom = true;
+                    StylesUiConfig.crosshairColor = 0xFF5AA0;
+                    StylesUiConfig.crosshairMode = n == 0 ? 0 : n == 1 ? 1 : 2;
+                    StylesUiConfig.crosshairPremade = "Circle";
+                    boolean[] g = StylesCrosshair.premade("Brackets");
+                    for (int i = 0; i < 15; i++) {
+                        g[7 * 15 + i] = i < 3 || i > 11;
+                    }
+                    StylesCrosshair.saveDrawn(g);
+                } else if (k == 10) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] xhair screenshot {}", StylesCrosshair.MODES[StylesUiConfig.crosshairMode]);
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
+                    });
+                }
+                return;
+            }
+            if (lyrics) {
+                c.options.hudHidden = false;
+                int n = s / 80;
+                int k = s % 80;
+                if (n >= 3) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] done");
+                    c.scheduleStop();
+                } else if (k == 0) {
+                    StylesUiConfig.spotifyHud = true;
+                    StylesUiConfig.spotifyPopup = false;
+                    StylesUiConfig.spotifyScale = 1.5F;
+                    StylesUiConfig.spotifyLyrics = 1;
+                    StylesUiConfig.spotifyLyricsWhere = 0;
+                    StylesUiConfig.spotifyFont = n;
+                    SpotifyLyrics.test("we light the sky up tonight", "every single neon night", "", "nothing here is real");
+                } else if (k == 13 || k == 22 || k == 30) {
+                    BaulooStylesClient.LOGGER.info("[SkyTest] lyrics screenshot {} tick {}", "font " + n, k);
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
+                    });
+                }
+                return;
+            }
             if (mace) {
                 int n = s / 50;
                 int k = s % 50;
@@ -399,7 +680,9 @@ final class DevSkyTest {
                     StylesUiConfig.killColor = 0x55FF8A;
                     net.minecraft.util.math.Vec3d at = new net.minecraft.util.math.Vec3d(c.player.getX() + 5.5, c.player.getY(), c.player.getZ());
                     KillEffect.play(KILLS[n], at, "Test Dummy", 1);
-                } else if (k == 3 || k == 12 || k == 26 || k == 44) {
+                } else if (KILLS[0].equals("blacklightning") ? (k == 2 || k == 5 || k == 9 || k == 13 || k == 18 || k == 23)
+                        : KILLS[0].equals("dragon") ? (k == 5 || k == 10 || k == 14 || k == 18 || k == 23 || k == 27 || k == 33 || k == 42 || k == 52)
+                        : (k == 3 || k == 12 || k == 20 || k == 26 || k == 34 || k == 44)) {
                     BaulooStylesClient.LOGGER.info("[SkyTest] kill screenshot {} tick {}", KILLS[n], k);
                     net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
                     });

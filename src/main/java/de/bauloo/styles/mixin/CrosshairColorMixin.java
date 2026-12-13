@@ -3,6 +3,7 @@ package de.bauloo.styles.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import de.bauloo.styles.CrosshairFx;
 import de.bauloo.styles.StylesCrosshair;
 import de.bauloo.styles.StylesUiConfig;
 import net.minecraft.client.gui.DrawContext;
@@ -27,6 +28,10 @@ public class CrosshairColorMixin {
 			StylesCrosshair.draw(ctx, texture, x, y, w, h);
 		} else {
 			original.call(ctx, pipeline, texture, x, y, w, h);
+			if (CrosshairFx.anyOn()) {
+				// vanilla's crosshair keeps its look; ring and hit marker still go around it
+				CrosshairFx.overlays(ctx, x + w / 2F, y + h / 2F, w / 2F, 0xFFFFFFFF, false, false);
+			}
 		}
 	}
 }

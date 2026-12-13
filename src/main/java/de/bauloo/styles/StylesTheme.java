@@ -8,10 +8,10 @@ public final class StylesTheme {
 
     /**
      * The colours under the Glass menu (since 1.5.3 the only look: centred, rounded, see-through).
-     * GLASS = neutral, TINTED = tinted by the accent, BLACK = Mono, HALLOWEEN = plum-black plus the
-     * decorations. NAVY is the old Ice look and only kept so old settings still load (as GLASS).
+     * GLASS = neutral, TINTED = tinted by the accent, BLACK = Mono,
+     * CHRISTMAS = pine green with snow and lights. NAVY is the old Ice look and only kept so old settings still load (as GLASS).
      */
-    public enum Background { NAVY, TINTED, BLACK, GLASS, HALLOWEEN }
+    public enum Background { NAVY, TINTED, BLACK, GLASS, CHRISTMAS }
 
     public record Preset(String name, int accent, Background background) {
     }
@@ -19,7 +19,7 @@ public final class StylesTheme {
     /** Glass is the default; the others are the same menu in other colours. */
     public static final Preset[] PRESETS = {
             new Preset("Glass", 0x75D4FF, Background.GLASS),
-            new Preset("Halloween", 0xFF8A1F, Background.HALLOWEEN),
+            new Preset("Christmas", 0xE8364F, Background.CHRISTMAS),
             new Preset("Crimson", 0xFF5A6E, Background.TINTED),
             new Preset("Amethyst", 0xB388FF, Background.TINTED),
             new Preset("Amber", 0xFFB547, Background.TINTED),
@@ -54,11 +54,11 @@ public final class StylesTheme {
     public final int good = 0xFF73E0B0;
     public final int onGood = 0xFF06140E;
     public final int gold = 0xFFFFCF5A;
-    /** the Halloween look: the menu adds pumpkin, bats, cobwebs and fog */
-    public final boolean spooky;
+    /** the Christmas look: the menu adds snow, icicles, lights and a gift */
+    public final boolean festive;
 
     private StylesTheme(int accentRgb, Background background, int opacityPercent) {
-        spooky = background == Background.HALLOWEEN;
+        festive = background == Background.CHRISTMAS;
         int accentColor = accentRgb & 0xFFFFFF;
         int bg0;
         int frameRgb;
@@ -73,19 +73,19 @@ public final class StylesTheme {
         int softRgb;
         int dimRgb;
         switch (background) {
-            case HALLOWEEN -> {
-                bg0 = 0x0B0610;
-                frameRgb = 0x130B17;
-                headerRgb = 0x1A0F1E;
-                railRgb = 0x110A15;
-                footerRgb = 0x0F0913;
-                surfaceRgb = 0x1A1020;
-                surface2Rgb = 0x23152A;
-                lineRgb = 0x3B2440;
-                lineDimRgb = 0x26172B;
-                textRgb = 0xFFF3E6;
-                softRgb = 0xD6BFCF;
-                dimRgb = 0x957D92;
+            case CHRISTMAS -> {
+                bg0 = 0x07130F;
+                frameRgb = 0x0C1C16;
+                headerRgb = 0x10241C;
+                railRgb = 0x0B1914;
+                footerRgb = 0x0A1712;
+                surfaceRgb = 0x12271F;
+                surface2Rgb = 0x1A3329;
+                lineRgb = 0x2E5244;
+                lineDimRgb = 0x1D382D;
+                textRgb = 0xF4F8F4;
+                softRgb = 0xBFD3C8;
+                dimRgb = 0x7F9A8D;
             }
             case GLASS, NAVY -> {
                 bg0 = 0x0B0C10;

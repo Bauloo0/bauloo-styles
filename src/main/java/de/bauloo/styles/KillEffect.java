@@ -43,11 +43,21 @@ public final class KillEffect {
 
     /** the effects you can pick, in menu order: key -> label */
     public static final String[][] EFFECTS = {
-            {"lightning", "Lightning"}, {"shockwave", "Shockwave"}, {"pillar", "Light Pillar"},
+            {"lightning", "Lightning"}, {"blacklightning", "Black Lightning"}, {"thunderstorm", "Thunder Storm"},
+            {"frostbolt", "Frost Bolt"}, {"sworddrop", "Sword Drop"}, {"shockwave", "Shockwave"}, {"pillar", "Light Pillar"},
             {"popup", "Kill Popup"}, {"soul", "Soul Rise"},
             {"ufo", "UFO"}, {"blackhole", "Black Hole"}, {"meteor", "Meteor"}, {"grave", "Gravestone"},
-            {"snap", "Snap"}, {"rocket", "Rocket"}, {"anvil", "Anvil"}, {"tornado", "Tornado"}, {"freeze", "Freeze"}};
+            {"snap", "Snap"}, {"rocket", "Rocket"}, {"anvil", "Anvil"}, {"tornado", "Tornado"}, {"freeze", "Freeze"},
+            {"dragon", "Dragon Bite"}, {"reaper", "Grim Reaper"}, {"blades", "Blade Rain"}, {"katana", "Katana Slash"}};
     // "shatter" is gone: it crashed some games (it took two buffers at once; the new effects never do)
+
+    /** effects with their own fixed colours: the menu shows no colour choice for them */
+    private static final Set<String> FIXED_COLORS = Set.of("lightning", "blacklightning", "thunderstorm", "frostbolt", "sworddrop",
+            "grave", "snap", "dragon", "reaper", "katana");
+
+    public static boolean hasColor(String effect) {
+        return valid(effect) && !FIXED_COLORS.contains(effect);
+    }
 
     /** how long after your hit a death still counts as your kill */
     private static final long MY_KILL_MS = 5000;
@@ -96,8 +106,54 @@ public final class KillEffect {
     /** entity id -> when its effect last played, so status and health don't both fire */
     private static final Map<Integer, Long> PLAYED = new HashMap<>();
 
+    /** entity id -> ticks left before a "health 0" counts as a death (a totem may still pop) */
+    private static final Map<Integer, Integer> MAYBE_DEAD = new HashMap<>();
+    /** entity id -> when its last totem popped */
+    private static final Map<Integer, Long> POPPED = new HashMap<>();
+    /** long enough for a late totem packet on a laggy server */
+    private static final int WAIT_TICKS = 10;
+
+    /** The health the server sends dropped to 0. On a totem pop that can happen for a moment, so wait a few ticks. */
+    public static void onHealthZero(Entity entity) {
+        if (entity instanceof PlayerEntity && entity != MinecraftClient.getInstance().player) {
+            MAYBE_DEAD.putIfAbsent(entity.getId(), WAIT_TICKS);
+        }
+    }
+
+    /** A totem popped (status 35): that was no death. */
+    public static void onTotemPop(Entity entity) {
+        MAYBE_DEAD.remove(entity.getId());
+        if (POPPED.size() > 64) {
+            POPPED.clear();
+        }
+        POPPED.put(entity.getId(), System.currentTimeMillis());
+    }
+
+    private static void checkMaybeDead(MinecraftClient client) {
+        if (MAYBE_DEAD.isEmpty()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        for (java.util.Iterator<Map.Entry<Integer, Integer>> it = MAYBE_DEAD.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<Integer, Integer> e = it.next();
+            if (e.getValue() > 1) {
+                e.setValue(e.getValue() - 1);
+                continue;
+            }
+            it.remove();
+            Entity entity = client.world.getEntityById(e.getKey());
+            Long pop = POPPED.get(e.getKey());
+            boolean totem = pop != null && now - pop < 1500;
+            boolean alive = entity instanceof net.minecraft.entity.LivingEntity living && living.getHealth() > 0;
+            if (!totem && !alive && entity != null) {
+                onDeath(entity);
+            }
+        }
+    }
+
     /** A living entity died on the client (render thread). */
     public static void onDeath(Entity entity) {
+        MAYBE_DEAD.remove(entity.getId());
         StylesUiConfig.load();
         MinecraftClient mc = MinecraftClient.getInstance();
         if (!(entity instanceof PlayerEntity) || entity == mc.player) {
@@ -280,6 +336,10 @@ public final class KillEffect {
             }
         } else {
             String plain = message.getString();
+            String lower = plain.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("pop") || lower.contains("totem")) {
+                return; // practice servers say "X got popped by Y" on a totem pop - that is no kill
+            }
             java.util.regex.Matcher m = java.util.regex.Pattern
                     .compile("^(\\w{1,16}) (?:was|got|has been) .* by (\\w{1,16})").matcher(plain);
             if (!m.find()) {
@@ -374,6 +434,7 @@ public final class KillEffect {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.world != null && client.player != null) {
                 track(client);
+                checkMaybeDead(client);
                 if (client.player.isDead()) {
                     streak = 0;
                 }
@@ -521,6 +582,8 @@ public final class KillEffect {
 
         long life() {
             return switch (type) {
+                case "blacklightning", "frostbolt" -> 1500;
+                case "thunderstorm", "sworddrop" -> 1400;
                 case "shockwave" -> 1100;
                 case "pillar" -> 1600;
                 case "popup" -> 2400;
@@ -534,6 +597,10 @@ public final class KillEffect {
                 case "anvil" -> 2500;
                 case "tornado" -> 2900;
                 case "freeze" -> 2400;
+                case "dragon" -> 2500;
+                case "reaper" -> 3300;
+                case "blades" -> 2700;
+                case "katana" -> 3000;
                 default -> 2200; // soul
             };
         }
@@ -625,6 +692,43 @@ public final class KillEffect {
                                 (float) (0.08 + r.nextDouble() * 0.14), (float) r.nextDouble(), (float) (r.nextGaussian() * 700)};
                     }
                 }
+                case "dragon" -> {
+                    // dirt and embers thrown up when it breaks through: like the meteor's rocks
+                    bits = new float[34][];
+                    for (int i = 0; i < bits.length; i++) {
+                        double a = r.nextDouble() * Math.PI * 2;
+                        double speed = 1.0 + r.nextDouble() * 2.6;
+                        bits[i] = new float[]{(float) (Math.cos(a) * 0.9), 0.05F, (float) (Math.sin(a) * 0.9),
+                                (float) (Math.cos(a) * speed), (float) (3.5 + r.nextDouble() * 4.0), (float) (Math.sin(a) * speed),
+                                (float) (0.07 + r.nextDouble() * 0.12), (float) r.nextDouble(), (float) (r.nextGaussian() * 600)};
+                    }
+                }
+                case "reaper" -> {
+                    // dark smoke: {angle, distance, start height, speed, offset, size}
+                    bits = new float[40][];
+                    for (int i = 0; i < bits.length; i++) {
+                        bits[i] = new float[]{(float) (r.nextDouble() * Math.PI * 2), 0.2F + r.nextFloat() * 0.75F, r.nextFloat() * 0.5F,
+                                0.5F + r.nextFloat() * 0.7F, r.nextFloat(), 0.08F + r.nextFloat() * 0.13F};
+                    }
+                }
+                case "blades" -> {
+                    // light splinters: {direction x, y, z, speed, size}
+                    bits = new float[60][];
+                    for (int i = 0; i < bits.length; i++) {
+                        org.joml.Vector3f d = new org.joml.Vector3f((float) r.nextGaussian(), Math.abs((float) r.nextGaussian()) * 0.8F,
+                                (float) r.nextGaussian()).normalize();
+                        bits[i] = new float[]{d.x, d.y, d.z, 2.0F + r.nextFloat() * 3.5F, 0.03F + r.nextFloat() * 0.05F};
+                    }
+                }
+                case "katana" -> {
+                    // cherry petals: {x, y, z, vx, vy, vz, size, shade, spin}
+                    bits = new float[52][];
+                    for (int i = 0; i < bits.length; i++) {
+                        bits[i] = new float[]{(float) r.nextGaussian() * 0.35F, 0.5F + r.nextFloat() * 1.3F, (float) r.nextGaussian() * 0.3F,
+                                (float) r.nextGaussian() * 1.5F, 0.8F + r.nextFloat() * 1.8F, (float) r.nextGaussian() * 1.5F,
+                                0.045F + r.nextFloat() * 0.045F, r.nextFloat(), r.nextFloat() * 360};
+                    }
+                }
                 default -> bits = null;
             }
         }
@@ -641,6 +745,8 @@ public final class KillEffect {
             matrices.push();
             matrices.translate(fx.x - cam.x, fx.y - cam.y, fx.z - cam.z);
             switch (fx.type) {
+                case "blacklightning", "thunderstorm", "frostbolt", "sworddrop" ->
+                        SimpleKills.draw(fx.type, matrices, consumers, ms / 1000F, look, fx.yaw);
                 case "shockwave" -> shockwave(matrices, consumers, fx, ms);
                 case "pillar" -> pillar(matrices, consumers, fx, t);
                 case "popup" -> popup(matrices, consumers, fx, ms, look);
@@ -654,6 +760,10 @@ public final class KillEffect {
                 case "anvil" -> anvil(matrices, consumers, fx, ms / 1000F, look);
                 case "tornado" -> tornado(matrices, consumers, fx, ms / 1000F);
                 case "freeze" -> freeze(matrices, consumers, fx, ms / 1000F, look);
+                case "dragon" -> dragon(matrices, consumers, fx, ms / 1000F);
+                case "reaper" -> reaper(matrices, consumers, fx, ms / 1000F, look);
+                case "blades" -> blades(matrices, consumers, fx, ms / 1000F, look);
+                case "katana" -> katana(matrices, consumers, fx, ms / 1000F, look);
                 default -> soul(matrices, consumers, fx, t, look);
             }
             matrices.pop();
@@ -1445,6 +1555,410 @@ public final class KillEffect {
         }
     }
 
+    /** a glowing line from a to b, two crossed strips of width w */
+    private static void glowLine(VertexConsumer b, Matrix4f m, float ax, float ay, float az, float bx, float by, float bz, float w, int c) {
+        quad(b, m, ax, ay - w, az, c, bx, by - w, bz, c, bx, by + w, bz, c, ax, ay + w, az, c);
+        quad(b, m, ax - w, ay, az - w, c, bx - w, by, bz - w, c, bx + w, by, bz + w, c, ax + w, ay, az + w, c);
+    }
+
+    private static float easeOutBack(float t) {
+        float k = clamp(t) - 1;
+        float c = 1.9F;
+        return 1 + (c + 1) * k * k * k + c * k * k;
+    }
+
+    private static float easeInOut(float t) {
+        float k = clamp(t);
+        return k * k * (3 - 2 * k);
+    }
+
+    // ------------------------------------------------------------------ effects with 3D models (VoxModels)
+
+    /** one part of a voxel model at the current matrix; size = blocks per skin pixel, tint colours it */
+    static void model(MatrixStack matrices, VertexConsumerProvider consumers, String name, String part, float size, int tint) {
+        VoxModels.Model m = VoxModels.get(name);
+        VoxModels.Part p = m == null ? null : m.part(part);
+        if (p == null || size < 0.0005F) {
+            return;
+        }
+        MatrixStack.Entry e = matrices.peek();
+        if (p.solid().length > 0) {
+            VoxModels.quads(e, consumers.getBuffer(RenderLayers.entityCutoutNoCull(m.texture())), p.solid(), size, tint, 0xF000F0);
+        }
+        if (p.glow().length > 0) {
+            VoxModels.glow(e, consumers.getBuffer(RenderLayers.entityTranslucentEmissive(m.texture())), p.glow(), size, tint);
+        }
+    }
+
+    /** a soft light spot at (x, y, z) that faces you */
+    static void lightSpot(MatrixStack matrices, VertexConsumerProvider consumers, Quaternionf look, float x, float y, float z,
+                                  float half, int color) {
+        matrices.push();
+        matrices.translate(x, y, z);
+        // the matrix may be turned already: take that out, so it really faces you
+        matrices.multiply(matrices.peek().getPositionMatrix().getNormalizedRotation(new Quaternionf()).invert());
+        matrices.multiply(look);
+        VoxModels.spot(matrices.peek(), consumers.getBuffer(RenderLayers.dragonRays()), half, color);
+        matrices.pop();
+    }
+
+    /** A dragon breaks through the ground around them, snaps its jaws shut and is gone again. */
+    private static void dragon(MatrixStack matrices, VertexConsumerProvider consumers, Fx fx, float sec) {
+        float bite = 0.62F;
+        float down = 1.45F;
+        // the ground glows before it comes
+        float heat = Math.min(1, sec / 0.25F) * (1 - clamp((sec - 1.7F) / 0.7F));
+        VertexConsumer glow = consumers.getBuffer(RenderLayers.lightning());
+        Matrix4f ground = matrices.peek().getPositionMatrix();
+        annulus(glow, ground, 0.03F, 0, 1.5F, argb(0.75F * heat, 0xFFB040), argb(0.45F * heat, 0xFF3A10));
+        annulus(glow, ground, 0.03F, 1.5F, 2.3F, argb(0.45F * heat, 0xFF3A10), argb(0, 0xFF3A10));
+        if (sec > bite && sec < bite + 0.4F) {
+            float k = (sec - bite) / 0.4F;
+            float r = 0.8F + 3.2F * easeOut(k);
+            annulus(glow, ground, 0.05F, r - 0.5F, r, argb(0, 0xFFD080), argb(0.9F * (1 - k), 0xFFD080));
+        }
+        // their body is there until the jaws are shut
+        if (sec < bite) {
+            matrices.push();
+            float lift = easeOut((sec - 0.28F) / 0.3F) * 0.45F;
+            matrices.translate(0, lift, 0);
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(fx.yaw));
+            figure(matrices, consumers, fx.skin, 15 + 120 * clamp((sec - 0.25F) / 0.25F));
+            matrices.pop();
+        }
+        float y = sec < 0.22F ? -3.4F : sec < down ? -3.4F + 3.2F * easeOutBack((sec - 0.22F) / 0.3F) : -0.2F - 3.4F * easeIn((sec - down) / 0.4F);
+        if (sec > 0.2F && sec < down + 0.42F) {
+            float open = sec < bite - 0.1F ? 33 * clamp((sec - 0.2F) / 0.2F) : 33 * (1 - easeIn((sec - bite + 0.1F) / 0.1F));
+            // chewing once, then shaking
+            if (sec > bite + 0.18F && sec < bite + 0.5F) {
+                open = 11 * (float) Math.sin((sec - bite - 0.18F) / 0.32F * Math.PI);
+            }
+            float shake = sec > bite && sec < down ? (float) Math.sin(sec * 55) * 3.2F * (1 - clamp((sec - bite) / 0.7F)) : 0;
+            matrices.push();
+            matrices.translate(0, y, 0);
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(fx.yaw - 62 + shake));
+            float size = 1.12F / 16F;
+            matrices.push();
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(open));
+            model(matrices, consumers, "dragon_bite", "upper", size, 0xFFFFFFFF);
+            matrices.pop();
+            matrices.push();
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-open));
+            model(matrices, consumers, "dragon_bite", "lower", size, 0xFFFFFFFF);
+            matrices.pop();
+            matrices.pop();
+        }
+        if (sec > 0.22F) {
+            VertexConsumer vc = consumers.getBuffer(RenderLayers.entityCutoutNoCull(Cosmetics.WHITE));
+            for (float[] b : fx.bits) {
+                float t = sec - 0.22F;
+                float size = b[6] * (t > 1.2F ? Math.max(0, 1 - (t - 1.2F) / 0.6F) : 1);
+                if (size > 0.01F) {
+                    flyingBox(matrices, vc, b, t, 17, size, b[7] < 0.35F ? 0xFFFF8A2A : b[7] < 0.7F ? 0xFF4A3424 : 0xFF6B4A2E);
+                }
+            }
+        }
+    }
+
+    /** The reaper rises behind them, swings once and takes the soul along. */
+    private static void reaper(MatrixStack matrices, VertexConsumerProvider consumers, Fx fx, float sec, Quaternionf look) {
+        float hit = 1.12F;
+        float leave = 2.45F;
+        int violet = 0xA050FF;
+        // the body: stands, then drops and turns dark
+        matrices.push();
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(fx.yaw));
+        float fall = clamp((sec - hit - 0.06F) / 0.45F);
+        float sink = clamp((sec - 2.0F) / 0.5F);
+        if (sink < 1) {
+            matrices.push();
+            matrices.translate(0, 0.12F * fall - 0.45F * sink, 0);
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-88 * easeIn(fall)));
+            figure(matrices, consumers, fx.skin, 8 + 40 * fall, 0xFF000000 | blend(0xFFFFFF, 0x4A3A66, fall));
+            matrices.pop();
+        }
+        // the reaper, a bit behind and to the side
+        float show = easeOut(sec / 0.5F) * (1 - easeIn((sec - leave) / 0.5F));
+        if (show > 0.02F) {
+            matrices.push();
+            matrices.translate(-0.15F, 0.12F + 0.07F * (float) Math.sin(sec * 3.2F) - 1.1F * (1 - show), 1.15F);
+            // the model looks to +z, you are at -z
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180));
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(6 + 8 * clamp((sec - 0.9F) / 0.2F) * (1 - clamp((sec - 1.5F) / 0.4F))));
+            matrices.scale(0.6F + 0.4F * show, show, 0.6F + 0.4F * show);
+            float size = 1.08F / 16F;
+            model(matrices, consumers, "reaper", "body", size, 0xFFFFFFFF);
+            // the swing: back, then across in a blink, then slowly up again
+            float wind = easeInOut((sec - 0.5F) / 0.45F);
+            float swing = easeInOut((sec - 0.98F) / 0.17F);
+            float back = easeInOut((sec - 1.5F) / 0.6F);
+            float roll = 14 + 34 * wind - 128 * swing + 80 * back;
+            matrices.push();
+            matrices.translate(9 * size, 18 * size, 7.5F * size);
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(26 * swing * (1 - back)));
+            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(roll));
+            model(matrices, consumers, "reaper", "scythe", size, 0xFFFFFFFF);
+            matrices.pop();
+            // the arms reach from the shoulders to the two grips on the handle, wherever the swing takes it
+            for (int i = 0; i < 2; i++) {
+                org.joml.Vector3f shoulder = new org.joml.Vector3f(i == 0 ? 5 : -4, 22, 2);
+                org.joml.Vector3f to = new org.joml.Vector3f(0.5F, i == 0 ? 5 : -10, 0.5F)
+                        .rotateZ((float) Math.toRadians(roll)).rotateX((float) Math.toRadians(26 * swing * (1 - back)))
+                        .add(9, 18, 7.5F).sub(shoulder);
+                matrices.push();
+                matrices.translate(shoulder.x * size, shoulder.y * size, shoulder.z * size);
+                matrices.multiply(new Quaternionf().rotationTo(new org.joml.Vector3f(0, 1, 0), new org.joml.Vector3f(to).normalize()));
+                matrices.scale(1, to.length() / 16, 1);
+                model(matrices, consumers, "reaper", "arm", size, 0xFFFFFFFF);
+                matrices.pop();
+            }
+            lightSpot(matrices, consumers, look, 0, 31 * size, 6.5F * size, 0.5F, argb(0.35F * show, violet));
+            matrices.pop();
+        }
+        matrices.pop();
+        // the cut: a violet crescent that faces you
+        if (sec > 1.0F && sec < 1.5F) {
+            matrices.push();
+            matrices.translate(0, 1.15F, 0);
+            matrices.multiply(look);
+            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-22));
+            slash(consumers.getBuffer(RenderLayers.lightning()), matrices.peek().getPositionMatrix(), clamp((sec - 1.0F) / 0.13F),
+                    1 - clamp((sec - 1.15F) / 0.35F), 2.3F, 0.30F, violet);
+            matrices.pop();
+        }
+        // the soul goes up and is pulled to the reaper
+        if (sec > hit + 0.25F && sec < leave + 0.3F) {
+            float k = clamp((sec - hit - 0.25F) / (leave - hit));
+            float fade = Math.min(1, k * 6) * (1 - easeIn((k - 0.75F) / 0.25F));
+            float sy = 0.5F + 2.1F * easeInOut(k);
+            float sx = 0.35F * (float) Math.sin(k * 9) * (1 - k);
+            lightSpot(matrices, consumers, look, sx, sy, 0, 0.75F, argb(0.6F * fade, violet));
+            lightSpot(matrices, consumers, look, sx, sy, 0, 0.3F, argb(fade, 0xF0E0FF));
+        }
+        // smoke around its feet, thick when it comes and goes
+        float puff = Math.max(1 - clamp(sec / 1.1F), clamp((sec - leave + 0.15F) / 0.3F)) * (1 - clamp((sec - 2.95F) / 0.35F));
+        VertexConsumer vc = consumers.getBuffer(RenderLayers.entityCutoutNoCull(Cosmetics.WHITE));
+        double a0 = Math.toRadians(fx.yaw);
+        for (float[] b : fx.bits) {
+            float p = (sec * b[3] + b[4]) % 1;
+            float s = b[5] * (float) Math.sin(p * Math.PI) * (0.35F + 0.95F * puff) * Math.min(1, sec * 5) * (1 - clamp((sec - 2.95F) / 0.35F));
+            if (s > 0.012F) {
+                matrices.push();
+                matrices.translate(Math.sin(a0) * 1.15 + Math.cos(b[0]) * b[1], b[2] + p * (0.5F + 1.8F * puff), Math.cos(a0) * 1.15 + Math.sin(b[0]) * b[1]);
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(b[0] * 57 + sec * 90));
+                ebox(matrices.peek(), vc, -s, -s, -s, s, s, s, b[4] < 0.3F ? 0xFF4A2F73 : b[4] < 0.65F ? 0xFF241A33 : 0xFF130D1C);
+                matrices.pop();
+            }
+        }
+    }
+
+    /** Swords of light in your colour rain down in a circle, then a huge one ends it. */
+    private static void blades(MatrixStack matrices, VertexConsumerProvider consumers, Fx fx, float sec, Quaternionf look) {
+        float big = 1.12F;
+        int n = 9;
+        int tint = 0xFF000000 | lighten(fx.color, 0.4F);
+        VertexConsumer glow = consumers.getBuffer(RenderLayers.lightning());
+        Matrix4f ground = matrices.peek().getPositionMatrix();
+        // the magic circle on the ground
+        float on = easeOut(sec / 0.3F) * (1 - clamp((sec - 1.9F) / 0.6F));
+        annulus(glow, ground, 0.03F, 1.72F * on, 1.82F * on, argb(0.95F * on, lighten(fx.color, 0.5F)), argb(0.95F * on, fx.color));
+        annulus(glow, ground, 0.03F, 0, 1.72F * on, argb(0, fx.color), argb(0.35F * on, fx.color));
+        for (int i = 0; i < 6; i++) {
+            float a = (float) (i * Math.PI / 3 + sec * 0.8);
+            float b = a + (float) (Math.PI * 2 / 3);
+            float r = 1.72F * on;
+            glowLine(glow, ground, (float) Math.cos(a) * r, 0.04F, (float) Math.sin(a) * r, (float) Math.cos(b) * r, 0.04F, (float) Math.sin(b) * r,
+                    0.018F, argb(0.7F * on, lighten(fx.color, 0.4F)));
+        }
+        if (sec > big && sec < big + 0.55F) {
+            float k = (sec - big) / 0.55F;
+            float r = 0.4F + 4.2F * easeOut(k);
+            annulus(glow, ground, 0.05F, r - 0.7F, r, argb(0, fx.color), argb(1 - k, lighten(fx.color, 0.5F)));
+            wall(glow, ground, r * 0.9F, 0, 0.9F * (1 - k), argb(0.6F * (1 - k), fx.color), argb(0, fx.color));
+        }
+        if (sec < big + 0.05F) {
+            matrices.push();
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(fx.yaw));
+            figure(matrices, consumers, fx.skin, 10 + 60 * clamp((sec - 0.3F) / 0.5F));
+            matrices.pop();
+        }
+        float gone = clamp((sec - 1.85F) / 0.45F);
+        for (int i = 0; i <= n; i++) {
+            boolean last = i == n;
+            float land = last ? big : 0.22F + i * 0.075F;
+            float t = sec - land;
+            if (t < -0.16F || gone >= 1) {
+                continue;
+            }
+            float size = (last ? 5.2F : 2.1F) / 16F * (1 - easeIn(gone));
+            float high = t < 0 ? -t / 0.16F * 9 : 0;
+            // a short tremble when it sticks
+            float tremble = t > 0 && t < 0.3F ? (float) Math.sin(t * 90) * 5 * (1 - t / 0.3F) : 0;
+            matrices.push();
+            if (!last) {
+                // every second one further on, so they do not fall in order around the circle
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(i * 4 % n * 360F / n));
+                matrices.translate(0, 0, 1.25F);
+                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(17 + tremble));
+            } else {
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(faceYaw(look)));
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(tremble * 0.4F));
+            }
+            // the model points up and its tip is 15.2 pixels from the grip: turn it over, the tip a bit in the ground
+            matrices.translate(0, high + (last ? 13.6F : 13.2F) * size + 1.5F * easeIn(gone), 0);
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(180));
+            model(matrices, consumers, "blade_halo", "edge", size, tint);
+            model(matrices, consumers, "blade_halo", "core", size, 0xFFFFFFFF);
+            matrices.pop();
+            if (t >= 0 && t < 0.25F) {
+                float k = t / 0.25F;
+                lightSpot(matrices, consumers, look, last ? 0 : (float) Math.sin(Math.toRadians(i * 4 % n * 360F / n)) * 1.25F, 0.15F,
+                        last ? 0 : (float) Math.cos(Math.toRadians(i * 4 % n * 360F / n)) * 1.25F, (last ? 3.2F : 0.8F) * (0.5F + 0.5F * k),
+                        argb(0.9F * (1 - k), lighten(fx.color, 0.45F)));
+            }
+        }
+        if (sec > big) {
+            float t = sec - big;
+            float fade = 1 - clamp((t - 0.7F) / 0.8F);
+            VertexConsumer sparks = consumers.getBuffer(RenderLayers.lightning());
+            for (float[] b : fx.bits) {
+                float d = b[3] * (1 - (float) Math.exp(-t * 2.2F)) / 2.2F * 2;
+                float y = 0.5F + b[1] * d - 1.1F * t * t;
+                if (fade > 0.02F && y > 0.02F) {
+                    matrices.push();
+                    matrices.translate(b[0] * d, y, b[2] * d);
+                    cube(sparks, matrices.peek().getPositionMatrix(), b[4] * fade, argb(0.95F * fade, lighten(fx.color, 0.35F)));
+                    matrices.pop();
+                }
+            }
+        }
+    }
+
+    /**
+     * a crescent cut through the origin along x: grow = how far it is drawn (0-1), alpha, half its length, its thickness.
+     * White in the middle, coloured at the edges.
+     */
+    private static void slash(VertexConsumer b, Matrix4f m, float grow, float alpha, float half, float thick, int rgb) {
+        if (grow <= 0 || alpha <= 0) {
+            return;
+        }
+        int seg = 22;
+        for (int i = 0; i < seg; i++) {
+            float u0 = i / (float) seg, u1 = (i + 1) / (float) seg;
+            if (u0 >= grow) {
+                break;
+            }
+            float x0 = (u0 * 2 - 1) * half, x1 = (u1 * 2 - 1) * half;
+            float w0 = thick * (float) Math.sin(u0 * Math.PI) * (0.4F + 0.6F * alpha), w1 = thick * (float) Math.sin(u1 * Math.PI) * (0.4F + 0.6F * alpha);
+            float y0 = 0.22F * half * (float) Math.sin(u0 * Math.PI) - 0.15F * half, y1 = 0.22F * half * (float) Math.sin(u1 * Math.PI) - 0.15F * half;
+            int edge = argb(0, rgb), mid = argb(alpha * 0.85F, rgb), hot = argb(alpha, 0xFFFFFF);
+            quad(b, m, x0, y0 - w0, 0, edge, x1, y1 - w1, 0, edge, x1, y1, 0, mid, x0, y0, 0, mid);
+            quad(b, m, x0, y0, 0, mid, x1, y1, 0, mid, x1, y1 + w1, 0, edge, x0, y0 + w0, 0, edge);
+            quad(b, m, x0, y0 - w0 * 0.2F, 0.01F, hot, x1, y1 - w1 * 0.2F, 0.01F, hot, x1, y1 + w1 * 0.2F, 0.01F, hot, x0, y0 + w0 * 0.2F, 0.01F, hot);
+        }
+    }
+
+    /** when each cut comes, and its angle */
+    private static final float[][] CUTS = {{0.18F, 24}, {0.30F, -38}, {0.40F, 68}, {0.49F, -8}, {0.78F, -28}};
+
+    /** Five cuts in a blink, a pause - then they fall apart in two and cherry petals fly. */
+    private static void katana(MatrixStack matrices, VertexConsumerProvider consumers, Fx fx, float sec, Quaternionf look) {
+        float part = 1.05F;
+        float t = sec - part;
+        float melt = clamp((sec - 2.1F) / 0.45F);
+        matrices.push();
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(fx.yaw));
+        if (t < 0) {
+            float jolt = 0;
+            for (float[] cut : CUTS) {
+                float d = sec - cut[0];
+                if (d > 0 && d < 0.1F) {
+                    jolt = 0.05F * (1 - d / 0.1F) * (cut[1] > 0 ? 1 : -1);
+                }
+            }
+            matrices.translate(jolt, 0, 0);
+            figure(matrices, consumers, fx.skin, 12);
+        } else if (melt < 1) {
+            float s = 1 - melt;
+            // the legs fall back, the upper half slides off to the side
+            matrices.push();
+            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-86 * easeIn((t - 0.12F) / 0.5F)));
+            matrices.scale(s, s, s);
+            figureHalf(matrices, consumers, fx.skin, false, 0);
+            matrices.pop();
+            matrices.push();
+            float slide = easeInOut(t / 0.3F);
+            float drop = easeIn((t - 0.1F) / 0.45F);
+            matrices.translate(0.55F * slide, -0.5F * drop, -0.25F * drop);
+            matrices.translate(0, 0.705F, 0);
+            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-12 * slide - 76 * drop));
+            matrices.scale(s, s, s);
+            matrices.translate(0, -0.705F, 0);
+            figureHalf(matrices, consumers, fx.skin, true, 12 + 70 * drop);
+            matrices.pop();
+        }
+        // the sword comes down next to them and sticks in the ground
+        if (sec > 0.95F) {
+            float in = clamp((sec - 0.95F) / 0.12F);
+            float size = 0.95F / 16F;
+            float tremble = sec < 1.4F && in >= 1 ? (float) Math.sin(sec * 80) * 5 * (1 - clamp((sec - 1.07F) / 0.33F)) : 0;
+            matrices.push();
+            matrices.translate(-1.05F, 28 * size + 7 * (1 - in) - 2.6F * easeIn((sec - 2.4F) / 0.45F), 0.2F);
+            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(168 + tremble));
+            model(matrices, consumers, "katana", "main", size, 0xFFFFFFFF);
+            matrices.pop();
+        }
+        matrices.pop();
+        // the cuts
+        if (sec < 1.4F) {
+            VertexConsumer glow = consumers.getBuffer(RenderLayers.lightning());
+            for (int i = 0; i < CUTS.length; i++) {
+                float d = sec - CUTS[i][0];
+                boolean last = i == CUTS.length - 1;
+                if (d > 0 && d < (last ? 0.6F : 0.34F)) {
+                    matrices.push();
+                    matrices.translate(0, last ? 0.95F : 1.1F, 0);
+                    matrices.multiply(look);
+                    matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(CUTS[i][1]));
+                    matrices.translate(0, 0, 0.5F);
+                    slash(glow, matrices.peek().getPositionMatrix(), clamp(d / 0.06F), 1 - clamp((d - 0.08F) / (last ? 0.5F : 0.26F)),
+                            last ? 3.1F : 1.9F, last ? 0.30F : 0.16F, last ? 0xFF5A78 : 0xBFE6FF);
+                    matrices.pop();
+                }
+            }
+        }
+        if (t > -0.25F) {
+            float p = t + 0.25F;
+            VertexConsumer vc = consumers.getBuffer(RenderLayers.entityCutoutNoCull(Cosmetics.WHITE));
+            for (float[] b : fx.bits) {
+                // thrown out, then they slow down and sail to the ground
+                float out = (1 - (float) Math.exp(-p * 1.9F)) / 1.9F;
+                float y = Math.max(0.03F, b[1] + b[4] * out * 1.25F - 0.55F * p * p * 0.6F);
+                float s = b[6] * (1 - clamp((sec - 2.5F) / 0.45F));
+                if (s < 0.008F) {
+                    continue;
+                }
+                float sway = y > 0.04F ? (float) Math.sin(p * 4 + b[8]) * 0.14F : 0;
+                matrices.push();
+                matrices.translate(b[0] + b[3] * out * 1.5F + sway, y, b[2] + b[5] * out * 1.5F);
+                if (y > 0.04F) {
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(b[8] + p * 160));
+                    matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(b[8] * 2 + p * 220));
+                }
+                ebox(matrices.peek(), vc, -s, -s * 0.18F, -s * 0.7F, s, s * 0.18F, s * 0.7F,
+                        b[7] < 0.4F ? 0xFFFFC2D6 : b[7] < 0.8F ? 0xFFFF9DBD : 0xFFFFE6EE);
+                matrices.pop();
+            }
+        }
+    }
+
+    /** only the legs, or only everything above them */
+    private static void figureHalf(MatrixStack matrices, VertexConsumerProvider consumers, Skin skin, boolean upper, float arms) {
+        if (skin != null) {
+            figureParts(matrices, consumers.getBuffer(RenderLayers.entityCutoutNoCull(skin.texture())), skin, arms, 0xFFFFFFFF, !upper, upper);
+        }
+    }
+
     /**
      * The player who died, in their own skin: feet at the origin, facing -z, right side at +x.
      * arms = how far both arms are lifted out to the sides (degrees).
@@ -1462,12 +1976,21 @@ public final class KillEffect {
     }
 
     private static void figureParts(MatrixStack matrices, VertexConsumer vc, Skin skin, float arms, int tint) {
+        figureParts(matrices, vc, skin, arms, tint, true, true);
+    }
+
+    private static void figureParts(MatrixStack matrices, VertexConsumer vc, Skin skin, float arms, int tint, boolean legs, boolean upper) {
         float p = 1 / 16F * 0.94F;
         int aw = skin.slim() ? 3 : 4;
         MatrixStack.Entry e = matrices.peek();
         // legs, body and head, each with its outer layer
-        limb(e, vc, p, 0, 0, -2, 4, 12, 4, 0, 16, 0, 32, 0.25F, tint);
-        limb(e, vc, p, -4, 0, -2, 4, 12, 4, 16, 48, 0, 48, 0.25F, tint);
+        if (legs) {
+            limb(e, vc, p, 0, 0, -2, 4, 12, 4, 0, 16, 0, 32, 0.25F, tint);
+            limb(e, vc, p, -4, 0, -2, 4, 12, 4, 16, 48, 0, 48, 0.25F, tint);
+        }
+        if (!upper) {
+            return;
+        }
         limb(e, vc, p, -4, 12, -2, 8, 12, 4, 16, 16, 16, 32, 0.25F, tint);
         limb(e, vc, p, -4, 24, -4, 8, 8, 8, 0, 0, 32, 0, 0.5F, tint);
         // arms, turned up and out at the shoulders

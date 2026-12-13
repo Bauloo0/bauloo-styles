@@ -101,6 +101,9 @@ public class BaulooStylesConfigScreen extends Screen {
     private boolean socialFocused;
     private String hexDraft = "";
     private boolean bindingKey;
+    /** waiting for a new key for the quick wheel or the vanilla view (null = not waiting) */
+    private net.minecraft.client.option.KeyBinding bindingWheel;
+    private int wheelX, wheelY, wheelW;
     private boolean compactThemes;
     /** the main area shows Extras - opened with the EXTRAS tab next to COLLECTIONS */
     private static boolean extrasView;
@@ -220,7 +223,6 @@ public class BaulooStylesConfigScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        WorldMenu.open();
         if (StylesBlock.isBlocked() && client != null) {
             // bauloo shut this account out of Bauloo Styles: a plain notice instead of the menu
             StylesBlock.enforce();
@@ -373,6 +375,19 @@ public class BaulooStylesConfigScreen extends Screen {
     }
 
     /** Audit tour only: open one collection with its first style in the preview, or Extras at the end. */
+    /** dev test: open one Extras page (key like "SPOTIFY") */
+    public void testExtra(String key) {
+        whatsNew = null;
+        extrasView = true;
+        extraKey = key;
+        extraOpen = true;
+    }
+
+    /** for DevSkyTest: the menu without the update popup */
+    void hidePopup() {
+        whatsNew = null;
+    }
+
     public void auditShow(int stop) {
         whatsNew = null;   // the shots should show the menu, not the popup
         Tab[] tabs = shownTabs();
@@ -384,6 +399,7 @@ public class BaulooStylesConfigScreen extends Screen {
         } else {
             extrasView = false;
             myPacksView = true;
+            railScroll = Integer.MAX_VALUE;   // the end of the list on the left
             rebuild();
         }
     }
@@ -427,6 +443,16 @@ public class BaulooStylesConfigScreen extends Screen {
     private static boolean isPackOf(Tab value, String id) {
         return id.startsWith(PREFIX + value.prefix + "_") || id.startsWith("file/" + UPLOAD + value.prefix + "_")
                 || id.startsWith("file/" + CLOUD + value.prefix + "_");
+    }
+
+    /** the collection a pack id is a style of, or null when it is no style */
+    static Tab styleTabOf(String id) {
+        for (Tab value : Tab.values()) {
+            if (isPackOf(value, id)) {
+                return value;
+            }
+        }
+        return null;
     }
 
     /** The folder of the active style per collection; missing = vanilla. */
@@ -545,7 +571,8 @@ public class BaulooStylesConfigScreen extends Screen {
             case STONE -> Items.STONE;
             case SNOW -> Items.SNOW_BLOCK;
             case GRASS -> Items.GRASS_BLOCK;
-            case EXTRA1, EXTRA2, EXTRA3, EXTRA4, EXTRA5, EXTRA6, EXTRA7, EXTRA8, EXTRA9, EXTRA10, EXTRA11, EXTRA12 -> Items.PAPER;
+            case EXTRA1, EXTRA2, EXTRA3, EXTRA4, EXTRA5, EXTRA6, EXTRA7, EXTRA8, EXTRA9, EXTRA10, EXTRA11, EXTRA12,
+                 EXTRA13, EXTRA14, EXTRA15, EXTRA16, EXTRA17, EXTRA18, EXTRA19, EXTRA20, EXTRA21, EXTRA22, EXTRA23, EXTRA24 -> Items.PAPER;
             case OBSIDIAN -> Items.OBSIDIAN;
         });
     }
@@ -684,6 +711,7 @@ public class BaulooStylesConfigScreen extends Screen {
                 continue;
             }
             enabled.removeIf(id -> isPackOf(value, id));
+            crosshairPicked(value);
             if (!VANILLA_PICK.equals(e.getValue()) && packs.getIds().contains(packId(e.getValue()))) {
                 enabled.add(packId(e.getValue()));
             }
@@ -734,6 +762,7 @@ public class BaulooStylesConfigScreen extends Screen {
 
         List<String> enabled = new ArrayList<>(packs.getEnabledIds());
         enabled.removeIf(id -> isPackOf(target, id));
+        crosshairPicked(target);
         if (folder != null) {
             String id = packId(folder);
             if (packs.getIds().contains(id)) {
@@ -878,26 +907,12 @@ public class BaulooStylesConfigScreen extends Screen {
 
     // ----------------------------------------------------------------- layout
 
-    /** World theme on, and the window wide enough for the menu on the right with you beside it */
-    private boolean worldLayout() {
-        return WorldMenu.active() && width >= 620;
-    }
-
     private Layout layout() {
         Layout l = new Layout();
         // a centred panel with the blurred world around it
         l.fw = Math.max(300, Math.min(width - MARGIN * 2, Math.max(620, Math.round(width * 0.86F))));
         l.fh = Math.max(200, Math.min(height - MARGIN * 2, Math.max(340, Math.round(height * 0.92F))));
         l.fx = (width - l.fw) / 2;
-        if (worldLayout()) {
-            // World theme: the menu on the right, the left part free for you and the two blocks
-            l.fw = Math.max(560, Math.round(width * 0.56F));
-            l.fx = width - l.fw - MARGIN;
-            WorldMenu.freePart = l.fx / (float) width;
-            float f = uiFactor();
-            MenuTilt.layout(l.fx * f, width * f, height * f);
-        }
-        MenuTilt.layoutOn = worldLayout();
         l.fy = Math.max(8, (height - l.fh) / 2);
         l.bodyY = l.fy + HEADER_H;
         l.footerY = l.fy + l.fh - FOOTER_H;
@@ -1090,6 +1105,23 @@ public class BaulooStylesConfigScreen extends Screen {
             u = (tex - regionW) / 2.0F;
         }
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, picture, x, y, u, v, w, h, regionW, regionH, tex, tex);
+        int[] marks = crosshairTinted() ? StylesCloud.marks(folder) : null;
+        if (marks != null) {
+            // the crosshair on the picture in your colour (half picture pixels, a touch bigger than the white below)
+            var m = ctx.getMatrices();
+            m.pushMatrix();
+            m.translate(x, y);
+            m.scale(w / (regionW * 2F), h / (regionH * 2F));
+            m.translate(-u * 2, -v * 2);
+            int from = 0xFF000000 | StylesUiConfig.crosshairColor;
+            int to = 0xFF000000 | StylesUiConfig.crosshairColor2;
+            for (int i = 0; i + 3 < marks.length; i += 4) {
+                int color = StylesUiConfig.crosshairGradient ? StylesCrosshair.mix(from, to,
+                        StylesCrosshair.shaped(Math.max(0, Math.min(1, ((marks[i] + marks[i + 2]) / 2F - 53) / 150F)))) : from;
+                ctx.fill(marks[i] * 2 - 1, marks[i + 1] * 2 - 1, marks[i + 2] * 2 + 1, marks[i + 3] * 2 + 1, color);
+            }
+            m.popMatrix();
+        }
         if (folder.startsWith("sword_") || folder.startsWith("pickaxe_")) {
             // tools shine like enchanted ones: 12 frames of glint over the item, in your glint colour
             int frame = (int) ((System.currentTimeMillis() / 90) % 12);
@@ -1188,21 +1220,8 @@ public class BaulooStylesConfigScreen extends Screen {
         return new Click(click.x() / f, click.y() / f, click.buttonInfo());
     }
 
-    /** Tilted World menu: where the mouse really points on the panel (else it stays as it is). */
-    private static double[] panelMouse(double x, double y) {
-        return MenuTilt.active() ? MenuTilt.toPanel(x, y) : new double[]{x, y};
-    }
-
-    private static Click panelClick(Click click) {
-        double[] p = panelMouse(click.x(), click.y());
-        return new Click(p[0], p[1], click.buttonInfo());
-    }
-
     @Override
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
-        double[] pm = panelMouse(mouseX, mouseY);
-        mouseX = (int) Math.round(pm[0]);
-        mouseY = (int) Math.round(pm[1]);
         float f = uiFactor();
         enterScale();
         var m = ctx.getMatrices();
@@ -1220,7 +1239,7 @@ public class BaulooStylesConfigScreen extends Screen {
     public boolean mouseClicked(Click click, boolean doubled) {
         enterScale();
         try {
-            return clickedUi(scaledClick(panelClick(click)), doubled);
+            return clickedUi(scaledClick(click), doubled);
         } finally {
             leaveScale();
         }
@@ -1231,7 +1250,7 @@ public class BaulooStylesConfigScreen extends Screen {
         float f = uiFactor();
         enterScale();
         try {
-            return draggedUi(scaledClick(panelClick(click)), offsetX / f, offsetY / f);
+            return draggedUi(scaledClick(click), offsetX / f, offsetY / f);
         } finally {
             leaveScale();
         }
@@ -1241,7 +1260,7 @@ public class BaulooStylesConfigScreen extends Screen {
     public boolean mouseReleased(Click click) {
         enterScale();
         try {
-            return releasedUi(scaledClick(panelClick(click)));
+            return releasedUi(scaledClick(click));
         } finally {
             leaveScale();
         }
@@ -1249,9 +1268,6 @@ public class BaulooStylesConfigScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        double[] pm = panelMouse(mouseX, mouseY);
-        mouseX = pm[0];
-        mouseY = pm[1];
         float f = uiFactor();
         enterScale();
         try {
@@ -1306,15 +1322,10 @@ public class BaulooStylesConfigScreen extends Screen {
         if (tab == Tab.CRYSTAL && !entries.isEmpty()) {
             lastCrystal = entries.get(Math.max(0, Math.min(focusedIndex, entries.size() - 1)))[0];
         }
-        if (!worldLayout()) {
-            ctx.fill(0, 0, width, height, c.backdrop);
-        }
-        if (MenuTilt.active()) {
-            rounded(ctx, l.fx, l.fy, l.fw, l.fh, PANEL, 0xD80C0912);
-        }
+        ctx.fill(0, 0, width, height, c.backdrop);
         drawGlassPanel(ctx, l);
-        if (c.spooky) {
-            HalloweenFx.behind(ctx, l.fx, l.fy, l.fw, HEADER_H, l.mainX, l.mainW, l.footerY);
+        if (c.festive) {
+            ChristmasFx.behind(ctx, l.fx, l.fy, l.fw, HEADER_H, l.mainX, l.mainW, l.footerY);
         }
 
         drawHeader(ctx, l, mx, my);
@@ -1344,8 +1355,9 @@ public class BaulooStylesConfigScreen extends Screen {
             drawSide(ctx, l, mx, my);
         }
         drawFooter(ctx, l, mx, my);
-        if (c.spooky) {
-            HalloweenFx.front(ctx, l.fx, l.fy, l.fw, l.fh, HEADER_H, l.footerY, l.side, l.sideX, l.sideW);
+        if (c.festive) {
+            ChristmasFx.lights(ctx, l.fx + 8, l.fx + l.fw - 8, l.fy + HEADER_H - 1);
+            ChristmasFx.front(ctx, l.fx, l.fy, l.fw, l.fh, HEADER_H, l.footerY);
         }
 
         if (tooltip != null) {
@@ -1385,14 +1397,14 @@ public class BaulooStylesConfigScreen extends Screen {
 
         String version = StylesUpdater.installedVersion == null ? "" : "v" + StylesUpdater.installedVersion;
         int badgeEnd = x + 33 + Math.max(textWidth("Bauloo Styles"), scaledWidth(version, 0.8F));
-        if (c.spooky) {
-            // Halloween: moon glow, a pumpkin instead of the tornado, and a badge
-            HalloweenFx.moon(ctx, x, y, l.fw, HEADER_H);
-            HalloweenFx.pumpkin(ctx, x + 7, y + 6, 24);
+        if (c.festive) {
+            // Christmas: warm glow, a gift instead of the tornado, and a badge
+            ChristmasFx.glow(ctx, x, y, l.fw, HEADER_H);
+            ChristmasFx.gift(ctx, x + 7, y + 6, 24);
             int bx = badgeEnd + 10;
-            int bw = scaledWidth("HALLOWEEN", 0.75F) + 10;
+            int bw = scaledWidth("CHRISTMAS", 0.75F) + 10;
             soft(ctx, bx, y + 13, bw, 12, c.accent);
-            scaled(ctx, "HALLOWEEN", bx + 5, y + 16, c.onAccent, 0.75F, false);
+            scaled(ctx, "CHRISTMAS", bx + 5, y + 16, c.onAccent, 0.75F, false);
             badgeEnd = bx + bw;
         } else {
             // the bauloo tornado (same as the launcher), tinted in the theme accent
@@ -1426,6 +1438,24 @@ public class BaulooStylesConfigScreen extends Screen {
                 searchFocused = false;
             });
             badgeEnd = ax + aw;
+            // gold tag: what VIP this player has (key), or the trial countdown
+            String vipTag = VipPacks.tag();
+            String trial = vipTag != null ? vipTag : trialShown() ? "VIP TRIAL - " + TrialPass.leftText() : null;
+            if (trial != null && badgeEnd + 6 + textWidth(trial) + 12 <= x + l.fw - 8) {
+                int tw = textWidth(trial) + 12;
+                int tx = badgeEnd + 6;
+                boolean th = inside(mx, my, tx, qy, tw, 14);
+                soft(ctx, tx, qy, tw, 14, th ? 0xFFF2C866 : 0xFFE8B84A);
+                scaled(ctx, trial, tx + 6, qy + 3, 0xFF3A2806, 1F, false); // no shadow: dark text on gold
+                if (th) {
+                    tooltip = vipTag == null ? "Free for 14 days: My Packs, Export and Bauloo's Packs"
+                            : StylesUploadServer.keyUntil() > 0 ? "Thanks for boosting! VIP stays on while you boost"
+                            : "Thanks for your support! Your VIP never runs out";
+                    tooltipX = tx;
+                    tooltipY = qy + 18;
+                }
+                badgeEnd = tx + tw;
+            }
         }
 
         // Loadout: what is active in every collection, click to jump there.
@@ -1436,10 +1466,6 @@ public class BaulooStylesConfigScreen extends Screen {
         int sx = x + l.fw - 14 - stripW;
         int sy = y + 9;
         int left = badgeEnd + 20;
-        if (c.spooky) {
-            // bats in the free space between the badge and the loadout
-            HalloweenFx.bats(ctx, left, sx - scaledWidth("LOADOUT", 0.75F) - 16, y + 6);
-        }
         if (sx - scaledWidth("LOADOUT", 0.75F) - 8 < left) {
             return;
         }
@@ -1480,6 +1506,11 @@ public class BaulooStylesConfigScreen extends Screen {
         ctx.drawItem(stack, 0, 0);
         m.popMatrix();
     }
+
+    /** the collection list on the left: scrolls when the window is too short for all rows */
+    private double railScroll;
+    private int railMaxScroll, railTop, railBottom, railLeft, railRight;
+    private Tab railTab;
 
     private void drawRail(DrawContext ctx, Layout l, int mx, int my) {
         int x = l.fx;
@@ -1527,13 +1558,47 @@ public class BaulooStylesConfigScreen extends Screen {
 
         int rowY = y + 30;
         tourSpots[0] = new int[]{x + 4, rowY - 2, w - 8, l.footerY - rowY - 2};
-        // Shrink the rows when the window is too short for all collections.
-        // every collection plus Cosmetics (and its divider) has to fit above the footer
-        // every collection, My Packs, Bauloo's Packs and Cosmetics (plus the divider) has to fit above the footer
-        int rows = shownTabs().length + 2 + (MyPacks.shown() ? 1 : 0) + (VipPacks.shown() ? 1 : 0);
+        // Shrink the rows when the window is too short for all collections: every collection, My Packs, Bauloo's
+        // Packs, Cosmetics, My Drawings and Menu Background (plus the divider) has to fit above the footer.
+        int rows = shownTabs().length + 2 + (MyPacks.shown() || trialEnded() ? 1 : 0) + (VipPacks.listed() ? 1 : 0);
         int rowGap = (l.footerY - rowY - 26) / rows < 17 ? 1 : 4;   // short windows: rows closer together
-        // very short windows: rows down to 8 px with smaller icons, so nothing runs out under the footer
-        int rowH = Math.max(8, Math.min(30, (l.footerY - rowY - 26) / rows - rowGap));
+        // very short windows: smaller rows can't be read any more, so the list scrolls there
+        int rowH = Math.min(30, (l.footerY - rowY - 26) / rows - rowGap);
+        railTop = rowY - 2;
+        railBottom = l.footerY - 4;
+        railLeft = x;
+        railRight = x + w;
+        railMaxScroll = 0;
+        if (rowH < 10) {
+            rowH = 14;
+            rowGap = 1;
+            railMaxScroll = Math.max(0, rows * (rowH + rowGap) + 8 - (railBottom - railTop));
+            if (tab != railTab) {
+                // another collection (keyboard, search): bring its row into view
+                int at = List.of(shownTabs()).indexOf(tab) * (rowH + rowGap);
+                int view = railBottom - railTop;
+                if (at - railScroll < 0) {
+                    railScroll = at;
+                } else if (at + rowH + 4 - railScroll > view) {
+                    railScroll = at + rowH + 4 - view;
+                }
+            }
+        }
+        railTab = tab;
+        railScroll = Math.max(0, Math.min(railMaxScroll, railScroll));
+        if (railMaxScroll > 0) {
+            int viewH = railBottom - railTop;
+            int thumbH = Math.max(16, viewH * viewH / (viewH + railMaxScroll));
+            soft(ctx, x + w - 4, railTop, 2, viewH, c.borderDim);
+            soft(ctx, x + w - 4, railTop + (int) ((viewH - thumbH) * railScroll / railMaxScroll), 2, thumbH, c.accent);
+            if (my < railTop || my >= railBottom) {
+                my = Integer.MIN_VALUE / 2;   // rows outside the visible part don't light up
+            }
+        }
+        rowY -= (int) railScroll;
+        ctx.enableScissor(x, railTop, x + w, railBottom);
+        hitClipTop = railTop;
+        hitClipBottom = railBottom;
         for (Tab t : shownTabs()) {
             int rx = x + 7;
             int rw = w - 14;
@@ -1582,7 +1647,7 @@ public class BaulooStylesConfigScreen extends Screen {
         // My Packs and Cosmetics: their own pages, set apart from the collections by a line
         ctx.fill(x + 12, rowY + 1, x + w - 12, rowY + 2, c.borderDim);
         rowY += 6;
-        if (MyPacks.shown()) {
+        if (MyPacks.shown() || trialEnded()) {
             int rx = x + 7;
             int rw = w - 14;
             boolean selected = myPacksView && !vipView && !extrasView && !cosmeticsView && !publicView;
@@ -1596,8 +1661,10 @@ public class BaulooStylesConfigScreen extends Screen {
             int thumb = rowH < 30 ? rowH - 6 : 20;
             soft(ctx, rx + 7, rowY + (rowH - thumb) / 2, thumb, thumb, c.accentDark);
             railItem(ctx, new ItemStack(Items.BOOKSHELF), rx + 7, rowY, rowH, thumb);
-            String count = MyPacks.scanning() ? "..." : String.valueOf(MyPacks.styles().size());
-            textRight(ctx, count, rx + rw - 7, rowY + (rowH - 8) / 2, selected ? c.text : c.textDim);
+            String count = trialEnded() ? "VIP" : trialShown() ? TrialPass.shortLeft()
+                    : MyPacks.scanning() ? "..." : String.valueOf(MyPacks.styles().size());
+            textRight(ctx, count, rx + rw - 7, rowY + (rowH - 8) / 2,
+                    trialEnded() || trialShown() ? 0xFFE8B84A : selected ? c.text : c.textDim);
             text(ctx, fitText("My Packs", rw - 34 - textWidth(count) - 14), rx + 34, rowY + (rowH - 8) / 2,
                     selected ? c.text : c.textSoft);
             hit(rx, rowY, rw, rowH, (b, px, py) -> {
@@ -1615,7 +1682,7 @@ public class BaulooStylesConfigScreen extends Screen {
             });
             rowY += rowH + rowGap;
         }
-        if (VipPacks.shown()) {
+        if (VipPacks.listed()) {
             // bauloo's own packs, for VIPs: the My Packs page with his collection
             int rx = x + 7;
             int rw = w - 14;
@@ -1635,7 +1702,7 @@ public class BaulooStylesConfigScreen extends Screen {
             textRight(ctx, count, rx + rw - 7, rowY + (rowH - 8) / 2, selected ? c.text : c.textDim);
             int tagW = scaledWidth("VIP", 0.7F) + 6;
             int labelW = rw - 34 - textWidth(count) - 14 - tagW - 4;
-            String label = fitText("Bauloo's Packs", labelW);
+            String label = fitText(textWidth("Bauloo's Packs") <= labelW ? "Bauloo's Packs" : "Packs", labelW);
             text(ctx, label, rx + 34, rowY + (rowH - 8) / 2, selected ? c.text : c.textSoft);
             int tx = rx + 34 + textWidth(label) + 4;
             soft(ctx, tx, rowY + (rowH - 9) / 2, tagW, 9, 0xFFFFC23D);
@@ -1722,10 +1789,12 @@ public class BaulooStylesConfigScreen extends Screen {
             hit(rx, rowY, rw, rowH, (b, px, py) -> MinecraftClient.getInstance().setScreen(new DrawScreen(this)));
             rowY += rowH + rowGap;
         }
-
+        ctx.disableScissor();
+        hitClipTop = Integer.MIN_VALUE;
+        hitClipBottom = Integer.MAX_VALUE;
 
         int uy = rowY + 8;
-        if (uy + 34 < l.footerY) {
+        if (railMaxScroll == 0 && uy + 34 < l.footerY) {
             ctx.fill(x + 12, uy, x + w - 12, uy + 1, c.borderDim);
             boolean hover = inside(mx, my, x + 7, uy + 6, w - 14, 28);
             if (hover) {
@@ -1775,6 +1844,8 @@ public class BaulooStylesConfigScreen extends Screen {
             headerToggle(ctx, x, y + 36, "COBWEB OUTLINE", StylesUiConfig.cobwebOutline, mx, my,
                     "A white box around every cobweb near you",
                     () -> StylesUiConfig.cobwebOutline = !StylesUiConfig.cobwebOutline);
+        } else if (crosshairTab()) {
+            drawCrosshairColorRow(ctx, x, y + 36, w, mx, my);
         }
 
         // All / Favorites, plain text tabs with a soft underline
@@ -1841,13 +1912,20 @@ public class BaulooStylesConfigScreen extends Screen {
         }
 
         ctx.fill(x, y + 36, x + w, y + 37, c.borderDim);
-        drawGrid(ctx, x, y + (tab == Tab.INVENTORY || tab == Tab.SKY || cobwebTab() ? 58 : 44), w, l.footerY - 10, mx, my);
+        drawGrid(ctx, x, y + (tab == Tab.INVENTORY || tab == Tab.SKY || cobwebTab() || crosshairTab() ? 58 : 44), w, l.footerY - 10, mx, my);
     }
 
     /** My Packs: title, scan state, RESCAN and search, then the grid grouped by collection. */
     private void drawMyPacksMain(DrawContext ctx, Layout l, int mx, int my) {
         if (vipView) {
             drawVipMain(ctx, l, mx, my);
+            return;
+        }
+        if (trialEnded()) {
+            // after the 14 days: the packs stay on the PC, the page says how to keep them
+            pageTitle(ctx, "My Packs", l.mainX, l.bodyY + 11);
+            text(ctx, fitText("Your VIP trial ended.", l.mainW), l.mainX, l.bodyY + 44, c.text);
+            text(ctx, fitText("Your packs are saved - get VIP to keep using them.", l.mainW), l.mainX, l.bodyY + 58, 0xFFE8B84A);
             return;
         }
         if (!MyPacks.shown()) {
@@ -1902,9 +1980,19 @@ public class BaulooStylesConfigScreen extends Screen {
         drawGrid(ctx, x, y + 44, w, l.footerY - 10, mx, my);
     }
 
+    /** The VIP trial countdown shows: trial running and certainly no VIP key on this PC */
+    private static boolean trialShown() {
+        return TrialPass.active() && VipPacks.surelyNoKey();
+    }
+
+    /** The trial ran on this PC and is over, and there is no VIP key: My Packs shows the "get VIP" note */
+    private static boolean trialEnded() {
+        return TrialPass.started() && !TrialPass.active() && !MyPacks.shown();
+    }
+
     /** Bauloo's Packs page: title with the VIP tag, how many styles, search; the grid below */
     private void drawVipMain(DrawContext ctx, Layout l, int mx, int my) {
-        if (!VipPacks.shown()) {
+        if (!VipPacks.listed()) {
             myPacksView = false;
             vipView = false;
             rebuild();
@@ -2369,7 +2457,76 @@ public class BaulooStylesConfigScreen extends Screen {
         skyTrack(ctx, x, y, w, 8, ticks);
     }
 
-    /** the Cobwebs collection from the cloud (it sits in one of the free slots) */
+    /** the Crosshair collection from the cloud (it sits in one of the free slots) */
+    private boolean crosshairTab() {
+        return "crosshair".equals(tab.prefix);
+    }
+
+    /** the crosshairs of the collection are shown in your colour */
+    private static boolean crosshairTinted() {
+        return StylesUiConfig.crosshairCustom && StylesUiConfig.crosshairMode == 2;
+    }
+
+    /** Colour of the collection's crosshairs: on / off, the swatches and a bar with every colour. */
+    private void drawCrosshairColorRow(DrawContext ctx, int x, int y, int w, int mx, int my) {
+        boolean on = crosshairTinted();
+        headerToggle(ctx, x, y, "COLOR", on, mx, my, "Your crosshair in your own color. Off = white like vanilla", () -> {
+            StylesUiConfig.crosshairCustom = !on;
+            StylesUiConfig.crosshairMode = 2;   // the one from this page, not a premade or drawn one
+        });
+        int left = x + textWidth("COLOR") + 12 + 22 + 8;
+        int room = x + w - left;
+        int color = StylesUiConfig.crosshairColor & 0xFFFFFF;
+        int swatches = Math.max(0, Math.min(PICK_SWATCHES.length, (room - 60) / 14));
+        for (int i = 0; i < swatches; i++) {
+            int sx = left + i * 14;
+            int swatch = PICK_SWATCHES[i];
+            boolean selected = on && color == swatch;
+            soft(ctx, sx, y + 3, 11, 10, 0xFF000000 | swatch);
+            if (selected || inside(mx, my, sx, y + 2, 11, 12)) {
+                softLine(ctx, sx - 1, y + 2, 13, 12, selected ? c.text : c.textDim);
+            }
+            hit(sx, y + 1, 12, 14, (b, px, py) -> {
+                StylesUiConfig.crosshairMode = 2;
+                setPick(PICK_CROSSHAIR, true, swatch);
+                StylesUiConfig.save();
+            });
+        }
+        final int barX = left + swatches * 14 + (swatches > 0 ? 4 : 0);
+        final int barW = Math.min(150, x + w - barX - 2);
+        if (barW < 30) {
+            return;
+        }
+        int barY = y + 5;
+        for (int i = 0; i < barW; i++) {
+            ctx.fill(barX + i, barY, barX + i + 1, barY + 6,
+                    0xFF000000 | PlayerOutline.sliderColor(i / (float) Math.max(1, barW - 1)));
+        }
+        if (on) {
+            int knobX = barX + Math.round(PlayerOutline.sliderPos(0xFF000000 | color) * (barW - 1));
+            soft(ctx, knobX - 2, barY - 2, 4, 10, 0xFF000000);
+            ctx.fill(knobX - 1, barY - 1, knobX + 1, barY + 7, 0xFFFFFFFF);
+        }
+        hit(barX, barY - 4, barW, 14, (b, px, py) -> {
+            StylesUiConfig.crosshairMode = 2;
+            drag = Drag.PICK_HUE;
+            huePick = PICK_CROSSHAIR;
+            dragX = barX;
+            dragW = barW;
+            updateDrag(px);
+        });
+    }
+
+    /** A style of the Crosshair collection goes on (or back to vanilla): a premade or drawn crosshair steps aside. */
+    private static void crosshairPicked(Tab target) {
+        if ("crosshair".equals(target.prefix) && StylesUiConfig.crosshairMode != 2) {
+            StylesUiConfig.crosshairMode = 2;
+            StylesUiConfig.crosshairCustom = false;
+            StylesUiConfig.save();
+        }
+    }
+
+    /** The Cobwebs collection from the cloud (it sits in one of the free slots) */
     private boolean cobwebTab() {
         return "cobweb".equals(tab.prefix);
     }
@@ -2683,12 +2840,13 @@ public class BaulooStylesConfigScreen extends Screen {
         list.add(new ExtraTile("MACE", "Mace Effect", "Combat", Items.MACE, "Effect when your mace smash lands"));
         list.add(new ExtraTile("HITBOX", "Hitbox", "Combat", Items.TARGET, "F3+B box color"));
         list.add(new ExtraTile("CRYSTALBOX", "Crystal Box", "Combat", Items.GLASS, "Box of invisible crystals"));
+        list.add(new ExtraTile("HIDEARMOR", "Hide My Armor", "Combat", Items.LEATHER_CHESTPLATE, "Your armor, invisible on your screen"));
         list.add(new ExtraTile("COBWEB", "Cobweb", "World", Items.COBWEB, "Outline around cobwebs"));
         list.add(new ExtraTile("FIRE", "Fire", "World", Items.BLAZE_POWDER, "Own fire color"));
         list.add(new ExtraTile("BLOCK", "Block Outline", "World", Items.GRASS_BLOCK, "Color and thickness"));
         list.add(new ExtraTile("CROSSHAIR", "Crosshair", "World", Items.SPYGLASS, "Color and gradient"));
         list.add(new ExtraTile("GLINT", "Enchant Glint", "World", Items.EXPERIENCE_BOTTLE, "Color, gradient, rainbow"));
-        list.add(new ExtraTile("SKYFX", "Sky Effects", "World", Items.NETHER_STAR, "Shooting stars, aurora, comet"));
+        list.add(new ExtraTile("SKYFX", "Sky Effects", "World", Items.NETHER_STAR, "Aurora, fireworks, planet and more"));
         list.add(new ExtraTile("SERVERPACK", "Server Packs", "World", Items.PAINTING, "Styles over server packs"));
         if (SpotifyNowPlaying.AVAILABLE) {
             list.add(new ExtraTile("SPOTIFY", "Spotify", "HUD & Menu", Items.MUSIC_DISC_CAT, "Now playing card"));
@@ -2716,6 +2874,7 @@ public class BaulooStylesConfigScreen extends Screen {
             case "SPOTIFY" -> StylesUiConfig.spotifyHud;
             case "TABICON" -> StylesUiConfig.showInTab;
             case "MENU" -> StylesUiConfig.applyInstantly;
+            case "HIDEARMOR" -> StylesUiConfig.hideMyArmor;
             default -> null;
         };
     }
@@ -2725,6 +2884,7 @@ public class BaulooStylesConfigScreen extends Screen {
             case "OUTLINE" -> StylesUiConfig.outline = !StylesUiConfig.outline;
             case "FIRE" -> setPick(PICK_FIRE, !pickOn(PICK_FIRE), null);
             case "COBWEB" -> StylesUiConfig.cobwebOutline = !StylesUiConfig.cobwebOutline;
+            case "HIDEARMOR" -> StylesUiConfig.hideMyArmor = !StylesUiConfig.hideMyArmor;
             case "SERVERPACK" -> {
                 StylesUiConfig.stylesOverServer = !StylesUiConfig.stylesOverServer;
                 ServerPacks.apply();
@@ -3121,6 +3281,15 @@ public class BaulooStylesConfigScreen extends Screen {
             y += 2;
 
         }
+        if (want("HIDEARMOR")) {
+            // ---- your own armor invisible (Discord suggestion): only on your screen, it still protects you
+            y = sectionHeader(ctx, px, y, pw, "HIDE MY ARMOR");
+            y = switchRow(ctx, px, y, pw, "Hide my armor", StylesUiConfig.hideMyArmor, mx, my,
+                    () -> StylesUiConfig.hideMyArmor = !StylesUiConfig.hideMyArmor);
+            text(ctx, fitText("Only on your screen. Others still see it.", pw), px, y - 4, c.textDim);
+            y += 16;
+        }
+
         if (want("COBWEB")) {
             // ---- Cobweb outline
             y = sectionHeader(ctx, px, y, pw, "COBWEB");
@@ -3225,6 +3394,14 @@ public class BaulooStylesConfigScreen extends Screen {
                         () -> StylesUiConfig.spotifyHud = !StylesUiConfig.spotifyHud);
                 y = switchRow(ctx, px, y, pw, "Only when the song changes", StylesUiConfig.spotifyPopup, mx, my,
                         () -> StylesUiConfig.spotifyPopup = !StylesUiConfig.spotifyPopup);
+                y = choiceRow(ctx, px, y, pw, "Lyrics", SpotifyLyrics.STYLES, StylesUiConfig.spotifyLyrics, mx, my,
+                        i -> StylesUiConfig.spotifyLyrics = i);
+                if (StylesUiConfig.spotifyLyrics > 0 && SpotifyNowPlaying.title != null) {
+                    y = lyricsTimingRow(ctx, px, y, pw, mx, my);
+                }
+                // lyrics only under the card now (the sky / float lyrics are off, 2026-12-01)
+                y = choiceRow(ctx, px, y, pw, "Font", SpotifyHud.FONTS, StylesUiConfig.spotifyFont, mx, my,
+                        i -> StylesUiConfig.spotifyFont = i);
                 y = drawSpotifyPreview(ctx, px, y, pw, mx, my);
             }
 
@@ -3240,6 +3417,14 @@ public class BaulooStylesConfigScreen extends Screen {
             scaled(ctx, fitText("A tornado in front of your name for others with Bauloo Styles", Math.round(pw / 0.8F)),
                     px, y - 4, c.textDim, 0.8F, false);
             y += 10;
+            if (StylesPresence.ownerKey()) {
+                // only with bauloo's own key: show red on the account he plays now (alts stay white otherwise)
+                y = switchRow(ctx, px, y, pw, "Red on this account", StylesUiConfig.redHere, mx, my,
+                        () -> {
+                            StylesUiConfig.redHere = !StylesUiConfig.redHere;
+                            StylesPresence.redChanged();
+                        });
+            }
 
         }
         if (want("MENU")) {
@@ -3322,6 +3507,7 @@ public class BaulooStylesConfigScreen extends Screen {
         }
         if (want("CROSSHAIR")) {
             y = sectionHeader(ctx, px, y, pw, "CROSSHAIR");
+            y = drawCrosshairShape(ctx, px, y, pw, mx, my);
             y = colorPicker(ctx, px, y, pw, mx, my, PICK_CROSSHAIR);
             y = switchRow(ctx, px, y, pw, "Gradient", StylesUiConfig.crosshairGradient, mx, my, () -> {
                 StylesUiConfig.crosshairGradient = !StylesUiConfig.crosshairGradient;
@@ -3411,7 +3597,7 @@ public class BaulooStylesConfigScreen extends Screen {
             }
             y = switchRow(ctx, px, y, pw, "No explosion sounds", StylesUiConfig.noExplosionSound, mx, my,
                     () -> StylesUiConfig.noExplosionSound = !StylesUiConfig.noExplosionSound);
-            if (KillEffect.valid(StylesUiConfig.killEffect) && !"lightning".equals(StylesUiConfig.killEffect)) {
+            if (KillEffect.hasColor(StylesUiConfig.killEffect)) {
                 int killSw = Math.max(10, (pw - (PICK_SWATCHES.length - 1) * 4) / PICK_SWATCHES.length);
                 for (int i = 0; i < PICK_SWATCHES.length; i++) {
                     int sx = px + i * (killSw + 4);
@@ -4010,7 +4196,7 @@ public class BaulooStylesConfigScreen extends Screen {
     /** The card as it shows in game (scaled to fit), with the song playing right now or a note why not. */
     private int drawSpotifyPreview(DrawContext ctx, int x, int y, int w, int mx, int my) {
         float scale = Math.min(1.0F, (w - 12) / (float) SpotifyHud.W);
-        int h = Math.round(SpotifyHud.H * scale) + 12;
+        int h = Math.round((SpotifyHud.H + (SpotifyLyrics.onCard() ? SpotifyLyrics.H : 0)) * scale) + 12;
         soft(ctx, x, y, w, h, c.base);
         String title = SpotifyNowPlaying.title;
         if (!StylesUiConfig.spotifyHud) {
@@ -4032,6 +4218,10 @@ public class BaulooStylesConfigScreen extends Screen {
         hit(x, y, w, 14, (b, x2, y2) -> MinecraftClient.getInstance().setScreen(new SpotifyMoveScreen(this)));
         y += 18;
         text(ctx, fitText("Spotify app only. Cover from Deezer / iTunes.", w), x, y, c.textDim);
+        if (StylesUiConfig.spotifyLyrics > 0) {
+            y += 11;
+            text(ctx, fitText("Lyrics from lrclib.net (artist + title are sent).", w), x, y, c.textDim);
+        }
         return y + 14;
     }
 
@@ -4081,6 +4271,200 @@ public class BaulooStylesConfigScreen extends Screen {
     }
 
     /** Group title with an accent mark and a thin line; returns the y below it. */
+    // ------------------------------------------------------------------ lyrics in the world
+
+    /** Font tiles (each name in its own font) and look tiles (a bar in the two colours of the look). */
+    private int drawLyricsLooks(DrawContext ctx, int px, int y, int pw, int mx, int my) {
+        int cols = 4;
+        int gap = 3;
+        int tw = (pw - gap * (cols - 1)) / cols;
+        int th = 18;
+        text(ctx, "Font", px, y, c.textSoft);
+        y += 12;
+        for (int i = 0; i < SkyLyrics.FONTS.length; i++) {
+            int tx = px + (i % cols) * (tw + gap);
+            int ty = y + (i / cols) * (th + gap);
+            boolean sel = i == StylesUiConfig.spotifyLyricsFont;
+            boolean hover = inside(mx, my, tx, ty, tw, th);
+            soft(ctx, tx, ty, tw, th, sel ? c.surface2 : hover ? c.surfaceHover : c.base);
+            if (sel) {
+                softLine(ctx, tx, ty, tw, th, c.accent);
+            }
+            Identifier id = SkyLyrics.fontId(i);
+            net.minecraft.text.Text name = net.minecraft.text.Text.literal(SkyLyrics.FONTS[i])
+                    .styled(st -> st.withFont(new net.minecraft.text.StyleSpriteSource.Font(id)));
+            int nw = textRenderer.getWidth(name);
+            float s = Math.min(1, (tw - 6) / (float) Math.max(1, nw));
+            var m = ctx.getMatrices();
+            m.pushMatrix();
+            m.translate(tx + (tw - nw * s) / 2F, ty + (th - 8 * s) / 2F - 1);
+            m.scale(s, s);
+            ctx.drawText(textRenderer, name, 0, 0, sel ? c.text : c.textSoft, false);
+            m.popMatrix();
+            final int index = i;
+            hit(tx, ty, tw, th, (b, x2, y2) -> {
+                StylesUiConfig.spotifyLyricsFont = index;
+                StylesUiConfig.save();
+            });
+        }
+        y += ((SkyLyrics.FONTS.length + cols - 1) / cols) * (th + gap) + 6;
+        // no Look to pick any more: the glow takes the cover colour of the song
+        return y;
+    }
+
+    // ------------------------------------------------------------------ crosshair shape
+
+    /** drawing on the crosshair grid: where it is and what the mouse paints */
+    private int xhairGridX, xhairGridY, xhairCell;
+    private boolean xhairPainting;
+    private boolean xhairPaintValue;
+    private static boolean xhairErase;
+    private static boolean xhairMirror = true;
+
+    /** Premade / Draw / Vanilla, the premade tiles or the drawing grid, then a preview in the game. */
+    private int drawCrosshairShape(DrawContext ctx, int px, int y, int pw, int mx, int my) {
+        y = choiceRow(ctx, px, y, pw, "Shape", StylesCrosshair.MODES, StylesUiConfig.crosshairMode, mx, my, i -> {
+            StylesUiConfig.crosshairMode = i;
+            StylesUiConfig.crosshairCustom = true;
+            if (i == 1 && StylesUiConfig.crosshairPixels.isEmpty()) {
+                StylesCrosshair.saveDrawn(StylesCrosshair.premade(StylesUiConfig.crosshairPremade));
+            }
+        });
+        if (StylesUiConfig.crosshairMode == 0) {
+            int cols = 4;
+            int gap = 4;
+            int tw = (pw - gap * (cols - 1)) / cols;
+            int th = tw + 10;
+            for (int i = 0; i < StylesCrosshair.PREMADE.length; i++) {
+                String name = StylesCrosshair.PREMADE[i];
+                int tx = px + (i % cols) * (tw + gap);
+                int ty = y + (i / cols) * (th + gap);
+                boolean sel = name.equals(StylesUiConfig.crosshairPremade);
+                boolean hover = inside(mx, my, tx, ty, tw, th);
+                soft(ctx, tx, ty, tw, th, sel ? c.surface2 : hover ? c.surfaceHover : c.base);
+                if (sel) {
+                    softLine(ctx, tx, ty, tw, th, c.accent);
+                }
+                int cell = Math.max(1, (tw - 8) / StylesCrosshair.SIZE);
+                int gs = cell * StylesCrosshair.SIZE;
+                StylesCrosshair.drawShape(ctx, StylesCrosshair.premade(name), tx + (tw - gs) / 2, ty + 3, cell, false);
+                scaled(ctx, fitText(name, Math.round((tw - 2) / 0.7F)), tx + (tw - Math.round(scaledWidth(name, 0.7F))) / 2,
+                        ty + th - 8, sel ? c.text : c.textSoft, 0.7F, false);
+                hit(tx, ty, tw, th, (b, x2, y2) -> {
+                    StylesUiConfig.crosshairPremade = name;
+                    StylesUiConfig.crosshairCustom = true;
+                    StylesUiConfig.save();
+                });
+            }
+            y += 2 * (th + gap) + 4;
+        } else if (StylesUiConfig.crosshairMode == 1) {
+            int toolsW = Math.min(80, pw / 3);
+            boolean[] g = StylesCrosshair.drawn();
+            int xn = StylesCrosshair.sizeOf(g);
+            int cell = Math.max(xn > StylesCrosshair.SIZE ? 2 : 3, Math.min(9, (pw - toolsW - 8) / xn));
+            int gs = cell * xn;
+            xhairGridX = px;
+            xhairGridY = y;
+            xhairCell = cell;
+            soft(ctx, px - 2, y - 2, gs + 4, gs + 4, c.base);
+            int gap = cell >= 4 ? 1 : 0;
+            for (int i = 0; i < g.length; i++) {
+                int cx = px + (i % xn) * cell;
+                int cy = y + (i / xn) * cell;
+                int col = g[i] ? 0xFFFFFFFF : ((i % xn + i / xn) % 2 == 0 ? 0xFF26282F : 0xFF2C2E36);
+                ctx.fill(cx, cy, cx + cell - gap, cy + cell - gap, col);
+            }
+            // the middle column, so the drawing ends up centred
+            int mid = xn / 2;
+            ctx.fill(px + mid * cell + cell / 2, y, px + mid * cell + cell / 2 + 1, y + gs, 0x4075D4FF);
+            hit(px, y, gs, gs, (b, x2, y2) -> {
+                xhairPaintValue = b != 1 && !xhairErase;
+                xhairPainting = true;
+                paintXhair(x2, y2);
+            });
+            int tx = px + gs + 8;
+            int bw = pw - gs - 8;
+            String[] tools = {"PEN", "ERASE", "MIRROR", "CLEAR"};
+            boolean[] lit = {!xhairErase, xhairErase, xhairMirror, false};
+            for (int i = 0; i < tools.length; i++) {
+                int by = y + i * 17;
+                button(ctx, tx, by, bw, 14, tools[i], inside(mx, my, tx, by, bw, 14), lit[i] ? ButtonStyle.PRIMARY : ButtonStyle.NORMAL);
+                final int tool = i;
+                hit(tx, by, bw, 14, (b, x2, y2) -> {
+                    switch (tool) {
+                        case 0 -> xhairErase = false;
+                        case 1 -> xhairErase = true;
+                        case 2 -> xhairMirror = !xhairMirror;
+                        default -> {
+                            int cn = StylesUiConfig.crosshairRes;
+                            StylesCrosshair.saveDrawn(new boolean[cn * cn]);
+                            StylesUiConfig.crosshairPixelColors = "";
+                            StylesUiConfig.save();
+                        }
+                    }
+                });
+            }
+            int by = y + 4 * 17 + 2;
+            scaled(ctx, fitText("Right-click erases", Math.round(bw / 0.7F)), tx, by, c.textDim, 0.7F, false);
+            by += 10;
+            button(ctx, tx, by, bw, 14, "FROM PREMADE", inside(mx, my, tx, by, bw, 14), ButtonStyle.NORMAL);
+            hit(tx, by, bw, 14, (b, x2, y2) -> {
+                StylesCrosshair.saveDrawn(StylesCrosshair.premade(StylesUiConfig.crosshairPremade));
+                StylesUiConfig.crosshairPixelColors = "";
+                StylesUiConfig.save();
+            });
+            y += Math.max(gs, by + 14 - y) + 8;
+        }
+        // preview: sky and grass, the crosshair at its real size and twice as big
+        text(ctx, "Preview", px, y, c.textSoft);
+        y += 11;
+        int ph = 34;
+        for (int i = 0; i < ph; i++) {
+            float t = i / (float) ph;
+            int col = i > ph * 2 / 3 ? 0xFF587A3C : StylesCrosshair.mix(0xFF6E96C8, 0xFF9AB4D2, t);
+            ctx.fill(px, y + i, px + pw, y + i + 1, col);
+        }
+        boolean[] shape = StylesCrosshair.shape();
+        if (shape == null) {
+            shape = StylesCrosshair.premade("Plus");
+        }
+        boolean colored = StylesUiConfig.crosshairMode == 1;
+        int sn = StylesCrosshair.sizeOf(shape);
+        int[] spx = StylesCrosshair.pixels(shape, colored);
+        float su = CrosshairFx.unitFor(sn);
+        // real size and twice as big, with the effects playing
+        CrosshairFx.render(ctx, spx, sn, px + pw / 3F, y + ph / 2F, su, StylesUiConfig.crosshairOutline, true);
+        CrosshairFx.render(ctx, spx, sn, px + pw * 2 / 3F, y + ph / 2F, su * 2, StylesUiConfig.crosshairOutline, true);
+        cutCorners(ctx, px, y, pw, ph, c.surface);
+        y += ph + 8;
+        if (StylesUiConfig.crosshairMode != 2) {
+            y = switchRow(ctx, px, y, pw, "Outline", StylesUiConfig.crosshairOutline, mx, my,
+                    () -> StylesUiConfig.crosshairOutline = !StylesUiConfig.crosshairOutline);
+        }
+        return y;
+    }
+
+    /** The grid cell under the mouse gets painted (with Mirror also its three twins). */
+    private void paintXhair(double x, double y) {
+        if (xhairCell <= 0) {
+            return;
+        }
+        int gx = (int) Math.floor((x - xhairGridX) / xhairCell);
+        int gy = (int) Math.floor((y - xhairGridY) / xhairCell);
+        boolean[] g = StylesCrosshair.drawn();
+        int n = StylesCrosshair.sizeOf(g);
+        if (gx < 0 || gy < 0 || gx >= n || gy >= n) {
+            return;
+        }
+        int[][] spots = xhairMirror
+                ? new int[][]{{gx, gy}, {n - 1 - gx, gy}, {gx, n - 1 - gy}, {n - 1 - gx, n - 1 - gy}}
+                : new int[][]{{gx, gy}};
+        for (int[] spot : spots) {
+            g[spot[1] * n + spot[0]] = xhairPaintValue;
+        }
+        StylesCrosshair.saveDrawn(g);
+    }
+
     private int sectionHeader(DrawContext ctx, int px, int y, int pw, String title) {
         if (extraOnly != null) {
             return y;   // one extra in the settings panel: its name is the panel title
@@ -4174,7 +4558,7 @@ public class BaulooStylesConfigScreen extends Screen {
         soft(ctx, left, y0, pw, ph, c.surface);
         ctx.fillGradient(left + 1, y0 + ph / 2, left + pw - 1, bottom - 1, 0x00000000, StylesTheme.withAlpha(c.accentDark, 0x90));
         boolean overPreview = inside(mx, my, left, y0, pw, ph);
-        boolean backFirst = cosSlot == Cosmetics.Slot.CAPE || cosSlot == Cosmetics.Slot.MC_CAPE;
+        boolean backFirst = cosSlot == Cosmetics.Slot.CAPE || cosSlot == Cosmetics.Slot.MC_CAPE || cosSlot == Cosmetics.Slot.BACK;
         if (cosYawSlot != cosSlot) {
             // capes show the back, everything else the front; it only turns when you drag it
             cosYawSlot = cosSlot;
@@ -4283,7 +4667,11 @@ public class BaulooStylesConfigScreen extends Screen {
             } else if (hover) {
                 softLine(ctx, cx - 1, cy - 1, cw + 2, ch + 2, c.textSoft);
             }
-            textCenter(ctx, fitText(label, cw), cx, cw, cy + ch + 2, worn ? c.accentBright : hover ? c.text : c.textSoft);
+            // a long name gets a bit smaller before it is cut off
+            float ls = Math.max(0.7F, Math.min(1, cw / (float) Math.max(1, textWidth(label))));
+            String shown = fitText(label, (int) Math.ceil(cw / ls));
+            scaled(ctx, shown, cx + (cw - textWidth(shown) * ls) / 2, cy + ch + 2 + (1 - ls) * 4,
+                    worn ? c.accentBright : hover ? c.text : c.textSoft, ls, false);
             if (hover) {
                 Cosmetics.tryOn(cosSlot, key);
             }
@@ -4327,7 +4715,7 @@ public class BaulooStylesConfigScreen extends Screen {
             switchRow(ctx, rainX, oy + 1, Math.min(90, rainW), "Rainbow", StylesUiConfig.cosRainbow, mx, my,
                     () -> StylesUiConfig.cosRainbow = !StylesUiConfig.cosRainbow);
         }
-        scaled(ctx, "Tints halo, orbit, ring, sparkles, ears, hat band and recolorable capes",
+        scaled(ctx, "Tints halo, blade halo, hat band and recolorable capes",
                 gx, oy + 18, c.textDim, 0.7F, false);
         if (capePage) {
             switchRow(ctx, gx, oy + 30, Math.min(gw, 200), "Cape on the elytra too", StylesUiConfig.cosCapeElytra, mx, my,
@@ -4359,6 +4747,11 @@ public class BaulooStylesConfigScreen extends Screen {
             int ih = h;
             int iw = Math.round(ih * 20 / 32.0F);
             ctx.drawTexture(RenderPipelines.GUI_TEXTURED, icon, x + (w - iw) / 2, y, 2, 2, iw, ih, 20, 32, 128, 64);
+            return;
+        }
+        if (slot == Cosmetics.Slot.CAPE && icon == Cosmetics.WHITE) {
+            // still loading
+            textCenter(ctx, "...", x, w, y + h / 2 - 4, c.textDim);
             return;
         }
         int tw = slot == Cosmetics.Slot.CAPE ? 80 : 128;
@@ -4415,6 +4808,24 @@ public class BaulooStylesConfigScreen extends Screen {
     }
 
     /** Label on the left, a small switch on the right; returns the next row's y. */
+    /** "Timing (this song)  [-] +0.50 s [+]": lyrics later or earlier for the song playing now, kept per song */
+    private int lyricsTimingRow(DrawContext ctx, int px, int y, int pw, int mx, int my) {
+        int bw = 16;
+        int vw = 46;
+        String label = SpotifyLyrics.lengthOff() ? "Timing - other version!" : "Timing (this song)";
+        text(ctx, fitText(label, pw - bw * 2 - vw - 8), px, y + 1, SpotifyLyrics.lengthOff() ? c.gold : c.textSoft);
+        int plusX = px + pw - bw;
+        int minusX = plusX - vw - bw;
+        button(ctx, minusX, y - 2, bw, 13, "-", inside(mx, my, minusX, y - 2, bw, 13), ButtonStyle.NORMAL);
+        hit(minusX, y - 2, bw, 13, (b, x2, y2) -> SpotifyLyrics.nudge(-250));
+        textCenter(ctx, SpotifyLyrics.offsetText(), minusX + bw, vw, y + 1, c.text);
+        button(ctx, plusX, y - 2, bw, 13, "+", inside(mx, my, plusX, y - 2, bw, 13), ButtonStyle.NORMAL);
+        hit(plusX, y - 2, bw, 13, (b, x2, y2) -> SpotifyLyrics.nudge(250));
+        y += 14;
+        scaled(ctx, fitText("Lyrics too early? Press + (0.25 s each)", Math.round(pw / 0.7F)), px, y, c.textDim, 0.7F, false);
+        return y + 12;
+    }
+
     private int switchRow(DrawContext ctx, int px, int y, int pw, String label, boolean on, int mx, int my, Runnable toggle) {
         int swW = 20;
         int swH = 10;
@@ -4609,7 +5020,7 @@ public class BaulooStylesConfigScreen extends Screen {
             // EXPORT: the look as one texture pack in resourcepacks/ (VIP only)
             int ex = sx + btnW + 4;
             boolean exportHover = inside(mx, my, ex, by, btnW, 14) && my < listBottom;
-            boolean vip = VipPacks.shown();
+            boolean vip = VipPacks.shown() || TrialPass.active();
             button(ctx, ex, by, btnW, 14, PresetExport.busy ? "..." : "EXPORT", exportHover,
                     vip ? ButtonStyle.NORMAL : ButtonStyle.DISABLED);
             if (exportHover) {
@@ -4648,7 +5059,7 @@ public class BaulooStylesConfigScreen extends Screen {
         if (PresetExport.busy) {
             return;
         }
-        if (!VipPacks.shown()) {
+        if (!VipPacks.shown() && !TrialPass.active()) {
             StylesPublicPresets.say("Export is for VIPs - get VIP in bauloo's Discord");
             return;
         }
@@ -4789,6 +5200,36 @@ public class BaulooStylesConfigScreen extends Screen {
                 text(ctx, steps[i], sx + 19, y + 5, c.textSoft);
                 sx += sw + 6;
             }
+            // the quick wheel and the vanilla view: their keys, click to change
+            int kx = right;
+            String[] names = {"QUICK WHEEL: ", "VANILLA: "};
+            String[] tips = {"Hold this key in game to switch between your looks. Click to change it",
+                    "Press this key in game to see vanilla, press again for your styles. Click to change it"};
+            net.minecraft.client.option.KeyBinding[] keys = {StylesWheel.WHEEL, StylesWheel.VANILLA};
+            for (int i = 0; i < 2; i++) {
+                net.minecraft.client.option.KeyBinding kb = keys[i];
+                boolean waiting = bindingWheel == kb;
+                String label = waiting ? "PRESS A KEY" : names[i] + StylesWheel.label(kb);
+                int ww = textWidth(label) + 16;
+                int wx = kx - ww;
+                if (wx < sx + 6) {
+                    break;
+                }
+                boolean hover = inside(mx, my, wx, y, ww, 18);
+                button(ctx, wx, y, ww, 18, label, hover, waiting ? ButtonStyle.PRIMARY : ButtonStyle.NORMAL);
+                if (waiting) {
+                    wheelX = wx;
+                    wheelY = y;
+                    wheelW = ww;
+                }
+                hit(wx, y, ww, 18, (b, x2, y2) -> bindingWheel = bindingWheel == kb ? null : kb);
+                if (hover && !waiting) {
+                    tooltip = tips[i];
+                    tooltipX = mx + 8;
+                    tooltipY = my + 10;
+                }
+                kx = wx - 6;
+            }
         } else {
             text(ctx, "Looks other players shared. Press USE to try one - your Extras are saved first.", left, y + 5, c.textDim);
         }
@@ -4858,7 +5299,7 @@ public class BaulooStylesConfigScreen extends Screen {
                     row.add(new CardButton("KEY", ButtonStyle.NORMAL, () -> confirmShare(preset, true)));
                 }
                 row.add(new CardButton(PresetExport.busy ? "..." : "EXPORT",
-                        VipPacks.shown() ? ButtonStyle.NORMAL : ButtonStyle.DISABLED, () -> exportPreset(preset)));
+                        VipPacks.shown() || TrialPass.active() ? ButtonStyle.NORMAL : ButtonStyle.DISABLED, () -> exportPreset(preset)));
                 row.add(new CardButton("DELETE", ButtonStyle.NORMAL, () -> StylesPresets.remove(preset)));
                 buttons.add(row);
             }
@@ -5226,8 +5667,14 @@ public class BaulooStylesConfigScreen extends Screen {
         int w = Math.min(330, width - 20);
         boolean heroPic = !n.heroCape().isEmpty() && BuiltInCapes.icon(n.heroCape()) != null;
         int heroH = heroPic ? 70 : 24 + wrap(n.heroText(), w - 36, 0.8F).size() * 9;
-        int rowH = 15;
-        int h = 46 + heroH + 8 + 18 + n.items().size() * rowH + 34;
+        int vipH = n.vipTitle().isEmpty() ? 0 : 34;
+        int rest = 46 + vipH + 8 + 18 + 34;
+        int rowH = rest + heroH + n.items().size() * 15 > height - 12 ? 12 : 15;   // small windows: closer together
+        boolean hero = rest + heroH + n.items().size() * rowH <= height - 12;        // still too high: no highlight box
+        if (!hero) {
+            heroH = 0;
+        }
+        int h = rest + heroH + n.items().size() * rowH;
         int x = (width - w) / 2;
         int y = Math.max(6, (height - h) / 2);
         soft(ctx, x, y, w, h, c.surface);
@@ -5242,17 +5689,39 @@ public class BaulooStylesConfigScreen extends Screen {
         soft(ctx, x + w - 12 - bw, y + 13, bw, 11, c.good);
         scaled(ctx, badge, x + w - 7 - bw, y + 15, c.onGood, 0.7F, false);
 
-        int hy = y + 42;
-        soft(ctx, x + 10, hy, w - 20, heroH, c.base);
-        Identifier cape = n.heroCape().isEmpty() ? null : BuiltInCapes.icon(n.heroCape());
+        if (vipH > 0) {
+            // the golden bar: gold border and text on a dark golden field, a light band runs over it every 3 s
+            int vy = y + 40;
+            int vw = w - 20;
+            soft(ctx, x + 10, vy, vw, 30, 0xFFE9B33A);
+            int band = (int) ((System.currentTimeMillis() % 3000L) * (vw + 80) / 1200L) - 40;
+            for (int i = 0; i < 24; i++) {
+                int bx = band + i;
+                if (bx > 1 && bx < vw - 1) {
+                    int a = (int) (110 * Math.sin(Math.PI * (i + 0.5) / 24));
+                    ctx.fill(x + 10 + bx, vy + 1, x + 11 + bx, vy + 29, a << 24 | 0xFFF6D0);
+                }
+            }
+            softLine(ctx, x + 10, vy, vw, 30, 0xFFFFE08A);
+            float ts = Math.min(1.3F, (vw - 20) / (float) Math.max(1, scaledWidth(n.vipTitle(), 1F)));
+            scaled(ctx, n.vipTitle(), x + 18, vy + 5, 0xFF2A1B00, ts, false);
+            scaled(ctx, fitText(n.vipText(), Math.round((vw - 16) / 0.8F)), x + 18, vy + 19, 0xFF4A3200, 0.8F, false);
+        }
+        int hy = y + 42 + vipH;
+        if (hero) {
+            soft(ctx, x + 10, hy, w - 20, heroH, c.base);
+        }
+        Identifier cape = !hero || n.heroCape().isEmpty() ? null : BuiltInCapes.icon(n.heroCape());
         if (cape != null) {
             ctx.drawTexture(RenderPipelines.GUI_TEXTURED, cape, x + 16, hy + 6, 0, 0, 36, 58, 36, 58, 36, 58);
         }
         int tx = cape != null ? x + 60 : x + 18;
         int tw = x + w - 18 - tx;
-        text(ctx, fitText(n.heroTitle(), tw), tx, hy + 7, c.text);
+        if (hero) {
+            text(ctx, fitText(n.heroTitle(), tw), tx, hy + 7, c.text);
+        }
         int ly = hy + 20;
-        for (String line : wrap(n.heroText(), tw, 0.8F)) {
+        for (String line : hero ? wrap(n.heroText(), tw, 0.8F) : List.<String>of()) {
             if (ly > hy + heroH - 9) {
                 break;
             }
@@ -5615,6 +6084,7 @@ public class BaulooStylesConfigScreen extends Screen {
         resetAsk = false;
         StylesUiConfig.cosCape = "none";
         StylesUiConfig.cosHead = "none";
+        StylesUiConfig.cosBack = "none";
         StylesUiConfig.cosAura = "none";
         StylesUiConfig.cosColor = 0xB388FF;
         StylesUiConfig.cosRainbow = false;
@@ -5647,7 +6117,7 @@ public class BaulooStylesConfigScreen extends Screen {
     }
 
     /** Makes new Extras visible: hit colour, glint, and the generated packs if their settings changed. */
-    private void refreshExtras(Map<String, String> before, boolean reloadPacks) {
+    private static void refreshExtras(Map<String, String> before, boolean reloadPacks) {
         EnchantGlint.applyLive();
         FireColor.applyLive();
         ShieldColor.applyLive();
@@ -5662,7 +6132,7 @@ public class BaulooStylesConfigScreen extends Screen {
     }
 
     /** Kurze Zeile im Chat, damit jeder weiss, wie er seine Extras zurueck bekommt. */
-    private void tellExtras(String name) {
+    private static void tellExtras(String name) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player != null) {
             String what = RESET_NAME.equals(name) ? "\u00a7bEverything is reset." : "\u00a7b" + name + " \u00a77is on.";
@@ -5696,22 +6166,7 @@ public class BaulooStylesConfigScreen extends Screen {
             refreshExtras(before, false);
             tellExtras(preset.name());
         }
-        ResourcePackManager packs = mc.getResourcePackManager();
-        packs.scanPacks();
-        List<String> enabled = new ArrayList<>(packs.getEnabledIds());
-        for (Tab value : Tab.values()) {
-            if (value == Tab.SKY && !skyboxifyInstalled) {
-                continue;
-            }
-            enabled.removeIf(id -> isPackOf(value, id));
-            String folder = preset.styles().get(value);
-            if (folder != null && packs.getIds().contains(packId(folder))) {
-                enabled.add(packId(folder));
-            }
-        }
-        packs.setEnabledProfiles(enabled);
-        mc.options.refreshResourcePacks(packs);
-        mc.reloadResources();
+        switchPacks(preset.styles());
 
         BaulooStylesConfigScreen next = new BaulooStylesConfigScreen(parent);
         next.tab = tab;
@@ -5719,6 +6174,81 @@ public class BaulooStylesConfigScreen extends Screen {
         next.favoritesOnly = favoritesOnly;
         next.rebuild();
         mc.setScreen(next);
+    }
+
+    /** Turns on the style of every collection in the map (missing = vanilla) and reloads the textures. */
+    private static void switchPacks(Map<Tab, String> styles) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        ResourcePackManager packs = mc.getResourcePackManager();
+        packs.scanPacks();
+        List<String> enabled = new ArrayList<>(packs.getEnabledIds());
+        for (Tab value : Tab.values()) {
+            enabled.removeIf(id -> isPackOf(value, id));
+            String folder = styles.get(value);
+            if (folder != null && packs.getIds().contains(packId(folder))) {
+                enabled.add(packId(folder));
+            }
+        }
+        if (enabled.equals(new ArrayList<>(packs.getEnabledIds()))) {
+            return; // nothing changes: no texture reload (that is the lag)
+        }
+        packs.setEnabledProfiles(enabled);
+        mc.options.refreshResourcePacks(packs);
+        mc.reloadResources();
+    }
+
+    // ------------------------------------------------------------------ for the quick wheel
+
+    /** the picture of a style (null while it is not loaded) */
+    static Identifier stylePicture(String folder) {
+        return preview(folder);
+    }
+
+    /** the look is the one you have on right now */
+    static boolean wearing(StylesPresets.Preset preset) {
+        Map<Tab, String> now = activeFolders();
+        for (Tab value : Tab.values()) {
+            if (!java.util.Objects.equals(preset.styles().get(value), now.get(value))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Uses a look in the game, without the menu (the quick wheel). Cloud styles download first. With Extras
+     * your own are saved first, UNDO in MY LOOKS brings them back.
+     */
+    static void useLookInGame(StylesPresets.Preset preset, boolean withExtras, boolean downloaded) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        List<java.util.concurrent.CompletableFuture<Boolean>> downloads = new ArrayList<>();
+        if (!downloaded) {
+            for (String folder : preset.styles().values()) {
+                StylesCloud.Style cloud = StylesCloud.byFolder(folder);
+                if (cloud != null && !StylesCloud.isReady(cloud)) {
+                    downloads.add(StylesCloud.download(cloud));
+                }
+            }
+        }
+        if (!downloads.isEmpty()) {
+            if (mc.player != null) {
+                mc.player.sendMessage(net.minecraft.text.Text.literal("\u00a77Loading \u00a7b" + preset.name() + "\u00a77 ..."), true);
+            }
+            java.util.concurrent.CompletableFuture.allOf(downloads.toArray(new java.util.concurrent.CompletableFuture[0]))
+                    .whenComplete((ok, error) -> mc.send(() -> useLookInGame(preset, withExtras, true)));
+            return;
+        }
+        StylesUiConfig.presetBackup = true;
+        if (withExtras && !preset.extras().isEmpty()) {
+            Map<String, String> before = StylesUiConfig.extras();
+            StylesUiConfig.applyPresetExtras(preset.extras());
+            refreshExtras(before, false);
+        }
+        lastUsedLook = withExtras && !preset.extras().isEmpty() ? preset.name() : null;
+        switchPacks(preset.styles());
+        if (mc.player != null) {
+            mc.player.sendMessage(net.minecraft.text.Text.literal("\u00a7b" + preset.name() + " \u00a77is on."), true);
+        }
     }
 
     private void drawThemes(DrawContext ctx, int px, int top, int pw, int bottom, int mx, int my, int background) {
@@ -5733,36 +6263,6 @@ public class BaulooStylesConfigScreen extends Screen {
         int clipBottom = bottom;
 
         ctx.enableScissor(px - 2, top, px + pw + 2, bottom);
-
-        if (StylesUploadServer.ownerFeatures()) {
-        text(ctx, "LAYOUT", px, y, c.textDim);
-        y += 13;
-            int lw = (pw - 4) / 2;
-            String[][] layouts = {{"Classic", "false"}, {"World", "true"}};
-            for (int i = 0; i < layouts.length; i++) {
-                boolean world = Boolean.parseBoolean(layouts[i][1]);
-                int lx = px + i * (lw + 4);
-                boolean selected = StylesUiConfig.worldMenu == world;
-                boolean hover = inside(mx, my, lx, y, lw, 15) && my >= clipTop && my < clipBottom;
-                soft(ctx, lx, y, lw, 15, selected ? c.surface2 : (hover ? c.surfaceHover : c.base));
-                if (selected) {
-                    softLine(ctx, lx, y, lw, 15, c.accentDark);
-                }
-                text(ctx, layouts[i][0], lx + (lw - textWidth(layouts[i][0])) / 2, y + 4, selected ? c.text : c.textSoft);
-                hits.add(new Hit(lx, y, lw, 15, clipTop, clipBottom, (b, x2, y2) -> {
-                    StylesUiConfig.worldMenu = world;
-                    StylesUiConfig.save();
-                    if (world) {
-                        WorldMenu.open();
-                    } else {
-                        WorldMenu.close();
-                    }
-                }));
-            }
-            y += 18;
-            scaled(ctx, "World: you from the front, blocks beside you", px, y, c.textDim, 0.7F, false);
-            y += 12;
-        }
 
         text(ctx, "PRESET", px, y, c.textDim);
         y += 13;
@@ -6123,6 +6623,14 @@ public class BaulooStylesConfigScreen extends Screen {
             bindingKey = false;
             return true;
         }
+        if (bindingWheel != null) {
+            // left and right click are for the menu, so only the other mouse buttons can be such a key
+            if (!inside(mouseX, mouseY, wheelX, wheelY, wheelW, 18) && button > 1) {
+                StylesWheel.set(bindingWheel, InputUtil.Type.MOUSE.createFromCode(button));
+            }
+            bindingWheel = null;
+            return true;
+        }
 
         searchFocused = false;
         socialFocused = false;
@@ -6141,8 +6649,7 @@ public class BaulooStylesConfigScreen extends Screen {
 
     @Override
     public void renderBackground(DrawContext ctx, int mouseX, int mouseY, float delta) {
-        // World theme: no blur, the world stays sharp next to the menu
-        if (!liveDrag() && !WorldMenu.active()) {
+        if (!liveDrag()) {
             super.renderBackground(ctx, mouseX, mouseY, delta);
         }
     }
@@ -6216,6 +6723,10 @@ public class BaulooStylesConfigScreen extends Screen {
     }
 
     private boolean draggedUi(Click click, double offsetX, double offsetY) {
+        if (xhairPainting) {
+            paintXhair(click.x(), click.y());
+            return true;
+        }
         if (scrollDrag != 0) {
             dragScroll(click.y());
             return true;
@@ -6266,6 +6777,11 @@ public class BaulooStylesConfigScreen extends Screen {
     }
 
     private boolean releasedUi(Click click) {
+        if (xhairPainting) {
+            xhairPainting = false;
+            StylesUiConfig.save();
+            return true;
+        }
         if (scrollDrag != 0) {
             scrollDrag = 0;
             return true;
@@ -6294,6 +6810,10 @@ public class BaulooStylesConfigScreen extends Screen {
         }
         if (aiOpen) {
             aiScroll = (int) Math.max(0, Math.min(aiMaxScroll, aiScroll + verticalAmount * 20));
+            return true;
+        }
+        if (railMaxScroll > 0 && mouseX >= railLeft && mouseX < railRight && mouseY >= railTop && mouseY < railBottom) {
+            railScroll = Math.max(0, Math.min(railMaxScroll, railScroll - verticalAmount * 18));
             return true;
         }
         if (publicView && mouseX >= publicLeft && mouseX < publicRight && mouseY >= publicTop && mouseY < publicBottom) {
@@ -6332,6 +6852,12 @@ public class BaulooStylesConfigScreen extends Screen {
             StylesHotkey.set(key == GLFW.GLFW_KEY_ESCAPE
                     ? InputUtil.UNKNOWN_KEY : InputUtil.Type.KEYSYM.createFromCode(key));
             bindingKey = false;
+            return true;
+        }
+        if (bindingWheel != null) {
+            StylesWheel.set(bindingWheel, key == GLFW.GLFW_KEY_ESCAPE
+                    ? InputUtil.UNKNOWN_KEY : InputUtil.Type.KEYSYM.createFromCode(key));
+            bindingWheel = null;
             return true;
         }
         if (zoomFolder != null) {
@@ -6525,7 +7051,6 @@ public class BaulooStylesConfigScreen extends Screen {
     public void removed() {
         Cosmetics.tryOn(null, null);
         thirdPerson(false);
-        WorldMenu.close();
         HandPreview.clear();
         super.removed();
     }

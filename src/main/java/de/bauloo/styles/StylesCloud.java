@@ -53,13 +53,13 @@ public final class StylesCloud {
     private static final String BASE = "https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/main/";
     /**
      * The same files on other roads, for players whose internet blocks raw.githubusercontent.com:
-     * jsDelivr (a free CDN that mirrors the repository) and bauloo's worker (fetches from GitHub itself).
+     * jsDelivr (a free CDN that mirrors the repository) and bauloo's server (fetches from GitHub itself).
      * Packs are checked by their SHA-256 either way, so a mirror can't hand out anything else.
      */
     private static final String[] MIRRORS = {
             BASE,
             "https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@main/",
-            "https://bauloo-styles-cloud.bauloo-styles-cloud-worker.workers.dev/raw/",
+            "https://baulooprac.xyz/api/raw/",
     };
     private static final String[] MIRROR_NAMES = {"GitHub", "jsDelivr", "the Bauloo server"};
     /** the road that worked last; tried first next time */
@@ -126,7 +126,7 @@ public final class StylesCloud {
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
-    private static final Pattern WORKER = Pattern.compile("^https://[a-z0-9-]+\\.[a-z0-9-]+\\.workers\\.dev$");
+    private static final Pattern WORKER = Pattern.compile("^https://([a-z0-9-]+\\.[a-z0-9-]+\\.workers\\.dev|baulooprac\\.xyz/api)$");
 
     private static volatile List<Style> styles = List.of();
     /** Where friends with a key publish to. Comes from index.json, so it can change without a new mod version. */
@@ -153,6 +153,11 @@ public final class StylesCloud {
 
     private static Path dir() {
         return FabricLoader.getInstance().getConfigDir().resolve("bauloo-styles/cloud");
+    }
+
+    /** where a downloaded style's zip is (DrawScreen reads the crystal glass from it) */
+    public static Path packPath(Style s) {
+        return packFile(s);
     }
 
     private static Path packFile(Style s) {
@@ -242,6 +247,11 @@ public final class StylesCloud {
             JsonObject root = JsonParser.parseString(json).getAsJsonObject();
             String url = string(root, "publishUrl");
             publishUrl = url != null && WORKER.matcher(url).matches() ? url : null;
+            if (publishUrl != null && WhatsNew.installed().contains("-dev")) {
+                // dev builds (bauloo, VIP testers) use bauloo's server already - the old worker is over its daily limit
+                // until the release switches everyone over in index.json (2026-12-11)
+                publishUrl = "https://baulooprac.xyz/api";
+            }
             if (CloudCategories.read(root)) {
                 // the menu slots follow the new list on the render thread
                 net.minecraft.client.MinecraftClient.getInstance().send(BaulooStylesClient.Tab::bindCloudSlots);
@@ -502,6 +512,52 @@ public final class StylesCloud {
         return null;
     }
 
+    /** folder of a crosshair style -> the white parts of its picture as x0, y0, x1, y1 (of 256), to show it in your colour */
+    private static final Map<String, int[]> MARKS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static int[] marks(String folder) {
+        return MARKS.get(folder);
+    }
+
+    /** the pure white pixels of a 256 x 256 picture as few rectangles, at most 16 wide (for the gradient) */
+    private static int[] findMarks(NativeImage image) {
+        if (image.getWidth() != 256 || image.getHeight() != 256) {
+            return null;
+        }
+        List<int[]> open = new ArrayList<>();
+        List<int[]> all = new ArrayList<>();
+        for (int y = 0; y < 256; y++) {
+            List<int[]> row = new ArrayList<>();
+            for (int x = 0; x < 256; x++) {
+                int from = x;
+                while (x < 256 && x - from < 16 && (image.getColorArgb(x, y) & 0xFCFCFC) == 0xFCFCFC) {
+                    x++;
+                }
+                if (x > from) {
+                    int[] r = null;
+                    for (int[] o : open) {
+                        if (o[0] == from && o[2] == x) {
+                            r = o;
+                            r[3] = y + 1;   // goes on from the row above
+                        }
+                    }
+                    if (r == null) {
+                        r = new int[]{from, y, x, y + 1};
+                        all.add(r);
+                    }
+                    row.add(r);
+                    x--;
+                }
+            }
+            open = row;
+        }
+        int[] out = new int[all.size() * 4];
+        for (int i = 0; i < all.size(); i++) {
+            System.arraycopy(all.get(i), 0, out, i * 4, 4);
+        }
+        return all.size() > 1500 ? null : out;
+    }
+
     /** how long a downloaded preview is used before it is fetched again */
     private static final long PREVIEW_MAX_AGE_MS = 6 * 60 * 60 * 1000L;
 
@@ -537,7 +593,14 @@ public final class StylesCloud {
             final byte[] png = bytes;
             MinecraftClient.getInstance().send(() -> {
                 try {
-                    NativeImage image = PreviewTexture.shrink(NativeImage.read(png));
+                    NativeImage read = NativeImage.read(png);
+                    if ("crosshair".equals(s.category())) {
+                        int[] marks = findMarks(read);
+                        if (marks != null) {
+                            MARKS.put(s.folder(), marks);
+                        }
+                    }
+                    NativeImage image = PreviewTexture.shrink(read);
                     MinecraftClient.getInstance().getTextureManager()
                             .registerTexture(id, new PreviewTexture(id, image));
                     PREVIEWS_READY.add(id.getPath());

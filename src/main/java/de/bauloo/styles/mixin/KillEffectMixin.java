@@ -15,6 +15,9 @@ public class KillEffectMixin {
 	private void baulooStyles$died(byte status, CallbackInfo ci) {
 		if (status == 3) {
 			KillEffect.onDeath((LivingEntity) (Object) this);
+		} else if (status == 35) {
+			// a totem popped: the "health 0" just before it was no death
+			KillEffect.onTotemPop((LivingEntity) (Object) this);
 		}
 	}
 }

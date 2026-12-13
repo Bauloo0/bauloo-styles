@@ -1,17 +1,18 @@
 {
-  "open": "extras",
+  "open": "cosmetics",
+  "vip": ["FREE VIP FOR 14 DAYS", "For everyone: My Packs, Bauloo's Packs and Export. It is already on."],
   "hero": {
-    "title": "Happy Halloween",
-    "text": "9 new kill effects, mace effects, sky effects and Totem Pop. Ask Bauloo AI answers your questions right in the menu, and the Halloween look is on for everyone."
+    "cape": "last_ronin",
+    "title": "The Winter Update",
+    "text": "17 new animated capes, 3D heads, auras and things for your back. Everything in Cosmetics is free for everyone."
   },
   "items": [
-    ["NEW", "9 kill effects: UFO, Black Hole, Meteor, Gravestone and more"],
-    ["NEW", "Mace Effects, Sky Effects and Totem Pop in Extras"],
-    ["NEW", "Ask Bauloo AI: help right in the menu"],
-    ["NEW", "Styles over server packs, 3D preview in My Drawings"],
-    ["NEW", "A short tour of the menu (the ? button)"],
-    ["FIX", "Styles not turning on with Dawn and other launchers"],
-    ["FIX", "Style packs no longer show in other pack menus"],
-    ["FIX", "Packs with an old pack.mcmeta and 3D item models"]
+    ["NEW", "17 animated capes: Last Ronin, Moon Wolf, The Duel ..."],
+    ["NEW", "10 heads, 8 auras and 6 back items in 3D"],
+    ["NEW", "8 kill effects and 7 sky effects"],
+    ["NEW", "Crosshair and Hearts collections"],
+    ["NEW", "Draw your own: new look, animations, crosshairs"],
+    ["NEW", "Quick Wheel: switch your whole look in a fight"],
+    ["FIX", "Sky effects cost far less FPS"]
   ]
 }

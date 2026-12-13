@@ -59,7 +59,7 @@ public final class MyPacks {
     }
 
     public static boolean shown() {
-        if (PUBLIC || Boolean.getBoolean("bauloo.audit") || StylesPresence.isVip()) {
+        if (PUBLIC || Boolean.getBoolean("bauloo.audit") || StylesPresence.isVip() || TrialPass.active()) {
             return true;
         }
         // asks the worker in the background now and then; hidden until the answer says yes

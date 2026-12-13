@@ -76,9 +76,10 @@ public class BaulooStylesClient implements ClientModInitializer {
 		/** free slots for collections that come from the cloud index (CloudCategories); hidden while unused */
 		EXTRA1("extra1", "Extra 1"), EXTRA2("extra2", "Extra 2"), EXTRA3("extra3", "Extra 3"), EXTRA4("extra4", "Extra 4"),
 		EXTRA5("extra5", "Extra 5"), EXTRA6("extra6", "Extra 6"), EXTRA7("extra7", "Extra 7"), EXTRA8("extra8", "Extra 8"),
-		EXTRA9("extra9", "Extra 9"), EXTRA10("extra10", "Extra 10"), EXTRA11("extra11", "Extra 11"), EXTRA12("extra12", "Extra 12");
+		EXTRA9("extra9", "Extra 9"), EXTRA10("extra10", "Extra 10"), EXTRA11("extra11", "Extra 11"), EXTRA12("extra12", "Extra 12"),
+		EXTRA13("extra13", "Extra 13"), EXTRA14("extra14", "Extra 14"), EXTRA15("extra15", "Extra 15"), EXTRA16("extra16", "Extra 16"), EXTRA17("extra17", "Extra 17"), EXTRA18("extra18", "Extra 18"), EXTRA19("extra19", "Extra 19"), EXTRA20("extra20", "Extra 20"), EXTRA21("extra21", "Extra 21"), EXTRA22("extra22", "Extra 22"), EXTRA23("extra23", "Extra 23"), EXTRA24("extra24", "Extra 24");
 
-		/** fixed for the built-in collections; a cloud slot (EXTRA1-12) gets its own when the index names one */
+		/** fixed for the built-in collections; a cloud slot (EXTRA1-24) gets its own when the index names one */
 		public String prefix;
 		public String title;
 		/** item id for the menu icon of a cloud slot */
@@ -310,7 +311,8 @@ public class BaulooStylesClient implements ClientModInitializer {
 			case STONE -> STONE;
 			case SNOW -> SNOW;
 			case GRASS -> GRASS;
-			case EXTRA1, EXTRA2, EXTRA3, EXTRA4, EXTRA5, EXTRA6, EXTRA7, EXTRA8, EXTRA9, EXTRA10, EXTRA11, EXTRA12 -> NONE;
+			case EXTRA1, EXTRA2, EXTRA3, EXTRA4, EXTRA5, EXTRA6, EXTRA7, EXTRA8, EXTRA9, EXTRA10, EXTRA11, EXTRA12,
+				EXTRA13, EXTRA14, EXTRA15, EXTRA16, EXTRA17, EXTRA18, EXTRA19, EXTRA20, EXTRA21, EXTRA22, EXTRA23, EXTRA24 -> NONE;
 			case OBSIDIAN -> OBSIDIAN;
 		};
 	}
@@ -342,6 +344,10 @@ public class BaulooStylesClient implements ClientModInitializer {
 						// only once the title screen is up - it would replace our screen otherwise
 						ticks[1] = ticks[0];
 						c.setScreen(new BaulooStylesConfigScreen(null));
+					} else if (ticks[1] >= 0 && ticks[0] == ticks[1] + 70) {
+						// the WHAT'S NEW popup
+						net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory, c.getFramebuffer(), message -> {
+						});
 					} else if (ticks[1] >= 0 && ticks[0] == ticks[1] + 80) {
 						LOGGER.info("[Audit] menu open: {}", c.currentScreen == null ? "none" : c.currentScreen.getClass().getSimpleName());
 					} else if (ticks[1] >= 0 && ticks[0] > ticks[1] + 80) {
@@ -372,10 +378,12 @@ public class BaulooStylesClient implements ClientModInitializer {
 		EnchantGlint.register();
 		GeneratedPacks.register();
 		SpotifyHud.register();
+		// SkyLyrics.register(); sky / float lyrics off, lyrics only under the card
+		StylesWheel.register();
 		StylesPresence.register();
 		KillEffect.register();
+		CrosshairFx.register();
 		MaceEffect.register();
-		WorldMenu.register();
 		Pets.register();
 		SkyEffects.register();
 		// cosmetics: head and aura on your own player
@@ -422,6 +430,7 @@ public class BaulooStylesClient implements ClientModInitializer {
 					client.setScreen(new BaulooStylesConfigScreen(null));
 				}
 			}
+			StylesWheel.tick(client);
 			if (!StylesHotkey.isSet()) {
 				hotkeyDown = false;
 				return;

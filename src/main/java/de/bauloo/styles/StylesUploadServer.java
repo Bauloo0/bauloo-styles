@@ -152,7 +152,11 @@ public final class StylesUploadServer {
 
     private static Boolean ownerOnly;
 
-    /** Features still only on bauloo's PC (pets, World menu theme). Checked once, cheap to call every frame. */
+    /**
+     * Features still only on bauloo's PC (pets, World menu theme). Checked once, cheap to call every frame.
+     * The GitHub token is gone from his PC since the security clean-up, so the admin key counts too: the role
+     * comes from answers the worker already gives (presence, My Packs), so this costs no extra request.
+     */
     public static boolean ownerFeatures() {
         if (ownerOnly == null) {
             ownerOnly = false;
@@ -160,7 +164,7 @@ public final class StylesUploadServer {
         if (ownerOnly == null) {
             ownerOnly = canPublish();
         }
-        return ownerOnly;
+        return ownerOnly || "admin".equals(cachedRole) || StylesPresence.isAdmin();
     }
 
     // ------------------------------------------------------ publish key (friends)
@@ -169,7 +173,27 @@ public final class StylesUploadServer {
             .connectTimeout(java.time.Duration.ofSeconds(10)).build();
     private static volatile String cachedRole;
     private static volatile String cachedName;
+    private static volatile long keyUntil;
     private static volatile long cachedAt;
+    /** the key cachedRole belongs to */
+    private static volatile String cachedKey;
+    /** the last question got no real answer (server down or busy) */
+    private static volatile boolean unreachable;
+
+    /** The server could not say whose key this is - ask again soon. */
+    /** A key is saved here, but the server could not say yet what it is (offline, busy, cloud list not loaded). */
+    static boolean keyUnsure() {
+        return !readKey().isEmpty() && (unreachable || StylesCloud.publishUrl() == null);
+    }
+
+    /** when the last confirmed key ends (booster keys, on this PC's clock), 0 for a key without an end */
+    static long keyUntil() {
+        return keyUntil;
+    }
+
+    static boolean unreachable() {
+        return unreachable;
+    }
     private static volatile String lastKeyError;
 
     /** Random id of this PC. A friend key gets tied to it the first time it is used. */
@@ -244,7 +268,10 @@ public final class StylesUploadServer {
         return readKey();
     }
 
-    /** Asks the worker who a key belongs to. Cached for a minute. Returns null for no or unknown key. */
+    /**
+     * Asks the worker who a key belongs to. Cached for a minute. Returns null for no or unknown key. Only a real
+     * "unknown key" takes a role away: while the server is down or busy the last confirmed role of this key stays.
+     */
     private static String role(boolean fresh) {
         String key = readKey();
         if (key.isEmpty() || StylesCloud.publishUrl() == null) {
@@ -255,14 +282,25 @@ public final class StylesUploadServer {
         }
         try {
             var response = worker("GET", "/whoami", key, null, null);
+            int status = response.statusCode();
+            if (status != 200 && status != 401 && status != 403) {
+                throw new IOException("status " + status);
+            }
             JsonObject body = JsonParser.parseString(response.body()).getAsJsonObject();
-            boolean ok = response.statusCode() == 200 && body.get("ok").getAsBoolean();
+            boolean ok = body.get("ok").getAsBoolean();
+            unreachable = false;
+            cachedKey = key;
             cachedRole = ok ? str(body, "role") : null;
             cachedName = ok ? str(body, "name") : null;
+            // the server sends the time left, so a wrong PC clock does not matter
+            keyUntil = ok && body.has("left") ? System.currentTimeMillis() + body.get("left").getAsLong() : 0;
             lastKeyError = ok ? null : str(body, "message");
         } catch (Exception e) {
-            cachedRole = null;
-            cachedName = null;
+            unreachable = true;
+            if (!key.equals(cachedKey)) {
+                cachedRole = null;
+                cachedName = null;
+            }
             lastKeyError = "Could not reach the publish server";
         }
         cachedAt = System.currentTimeMillis();
@@ -482,8 +520,9 @@ public final class StylesUploadServer {
                 }
                 JsonObject result = message(true, "Key saved - welcome, " + cachedName);
                 result.addProperty("role", role);
-                // My Packs and the tab icon follow the new key at once
+                // My Packs, the VIP tag and the tab icon follow the new key at once
                 MyPacks.recheck();
+                VipPacks.recheck();
                 StylesPresence.settingChanged();
                 json(out, 200, result);
             }
@@ -527,6 +566,7 @@ public final class StylesUploadServer {
                 cachedName = null;
                 cachedAt = 0;
                 MyPacks.recheck();
+                VipPacks.recheck();
                 StylesPresence.settingChanged();
                 json(out, 200, message(true, "Key removed from this PC"));
             }

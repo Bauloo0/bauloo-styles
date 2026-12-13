@@ -21,7 +21,7 @@ public abstract class KillEffectHealthMixin {
 	@Inject(method = "onTrackedDataSet", at = @At("TAIL"))
 	private void baulooStyles$health(TrackedData<?> data, CallbackInfo ci) {
 		if (HEALTH.equals(data) && getHealth() <= 0.0F) {
-			KillEffect.onDeath((LivingEntity) (Object) this);
+			KillEffect.onHealthZero((LivingEntity) (Object) this);
 		}
 	}
 }

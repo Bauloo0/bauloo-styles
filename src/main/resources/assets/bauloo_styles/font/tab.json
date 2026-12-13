@@ -5,7 +5,24 @@
       "file": "bauloo_styles:font/tab_tornado.png",
       "ascent": 7,
       "height": 8,
-      "chars": [""]
+      "chars": [
+        ""
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "bauloo_styles:font/tab_xmas_hat.png",
+      "ascent": 11,
+      "height": 11,
+      "chars": [
+        ""
+      ]
+    },
+    {
+      "type": "space",
+      "advances": {
+        "": -9
+      }
     }
   ]
 }

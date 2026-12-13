@@ -58,12 +58,13 @@ public final class VipPacks {
 
     /** Shown to VIPs (and higher): asks the worker about the key now and then, hidden until it says yes. */
     public static boolean shown() {
-        if ((allowed == null || System.currentTimeMillis() - checkedAt > 5 * 60_000) && !checking) {
+        if ((allowed == null || System.currentTimeMillis() - checkedAt > (unsure ? 15_000 : StylesUploadServer.unreachable() ? 60_000 : 5 * 60_000)) && !checking) {
             checking = true;
             run(() -> {
                 try {
                     String role = StylesUploadServer.keyRole();
                     keyRole = role;
+                    unsure = role == null && StylesUploadServer.keyUnsure();
                     allowed = role != null && ROLES.contains(role);
                 } catch (Exception e) {
                     allowed = false;
@@ -77,6 +78,37 @@ public final class VipPacks {
     }
 
     private static volatile String keyRole;
+    /** there is a key, but nobody could confirm it yet: no trial tag, ask again soon */
+    private static volatile boolean unsure;
+
+    /** the key on this PC changed: ask again with the next frame */
+    static void recheck() {
+        allowed = null;
+        checkedAt = 0;
+    }
+
+    /** True once it is certain that this PC has no working VIP key (the trial tag waits for that). */
+    public static boolean surelyNoKey() {
+        return !shown() && allowed != null && !unsure;
+    }
+
+    /** "PERMANENT VIP", or how long a booster key still runs; null without a confirmed key */
+    public static String tag() {
+        if (!shown()) {
+            return null;
+        }
+        long until = StylesUploadServer.keyUntil();
+        if (until == 0) {
+            return "PERMANENT VIP";
+        }
+        long left = until - System.currentTimeMillis();
+        return left <= 0 ? null : "BOOSTER VIP - " + TrialPass.leftText(left);
+    }
+
+    /** Bauloo's Packs in the menu: VIP keys, and everyone during the VIP trial (TrialPass) */
+    public static boolean listed() {
+        return shown() || TrialPass.active();
+    }
 
     /** early access is on and this PC has a VIP (or higher) key: early styles and collections show */
     public static boolean earlyActive() {
@@ -122,10 +154,13 @@ public final class VipPacks {
         }
         loading = true;
         run(() -> {
+            boolean soon = false;
             try {
                 HttpResponse<String> r = get("/vip/index", HttpResponse.BodyHandlers.ofString());
                 if (r.statusCode() != 200) {
                     status = message(r.body(), "Bauloo's Packs are not reachable right now");
+                    // the very first start: the server may not know this PC's trial yet
+                    soon = r.statusCode() == 403 && TrialPass.active();
                     return;
                 }
                 List<Style> out = new ArrayList<>();
@@ -147,7 +182,7 @@ public final class VipPacks {
                 status = "Bauloo's Packs are not reachable right now";
             } finally {
                 // also after a failure: try again in 10 minutes or when the page is opened again
-                loadedAt = System.currentTimeMillis();
+                loadedAt = System.currentTimeMillis() - (soon ? 10 * 60_000 - 10_000 : 0);
                 loading = false;
             }
         });
@@ -207,7 +242,8 @@ public final class VipPacks {
                 status = "Downloading " + s.name() + " ...";
                 HttpResponse<byte[]> r = get("/vip/pack/" + s.id(), HttpResponse.BodyHandlers.ofByteArray());
                 if (r.statusCode() != 200 || !sha256(r.body()).equals(s.sha256())) {
-                    status = r.statusCode() == 403 ? "VIP only" : "Download failed";
+                    status = r.statusCode() == 403 ? "VIP only" : r.statusCode() == 429
+                            ? "Trial limit reached for today - try again tomorrow" : "Download failed";
                     return null;
                 }
                 Files.createDirectories(zip.getParent());
@@ -241,10 +277,14 @@ public final class VipPacks {
         if (base == null) {
             throw new IOException("no server");
         }
-        HttpRequest request = HttpRequest.newBuilder(URI.create(base + path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(base + path))
                 .header("Authorization", "Bearer " + StylesUploadServer.savedKey())
-                .header("X-Device", StylesUploadServer.deviceId())
-                .timeout(Duration.ofSeconds(60)).GET().build();
+                .header("X-Device", StylesUploadServer.deviceId());
+        if (TrialPass.active()) {
+            // the trial: the server checks this PC's 14 days itself
+            builder.header("X-Trial", StylesStats.deviceHash());
+        }
+        HttpRequest request = builder.timeout(Duration.ofSeconds(60)).GET().build();
         return HTTP.send(request, handler);
     }
 

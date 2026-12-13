@@ -15,7 +15,11 @@ public final class AnimatedIcon {
     private final Identifier id;
     private final AnimatedCape.FrameSource source;
     private final long frameMs;
+    /** only a few at once, so opening the page does not make the game stutter */
+    private static final java.util.concurrent.Semaphore SLOTS = new java.util.concurrent.Semaphore(2);
     private volatile NativeImage[] frames;
+    /** how many frames are read; the first one shows right away, it moves once all are there */
+    private volatile int loaded;
     private boolean loading;
     /** after a failed load (e.g. the cloud download) wait a bit before trying again */
     private volatile long retryAt;
@@ -31,15 +35,18 @@ public final class AnimatedIcon {
     /** The texture for this moment, or null until the frames are ready. Render thread only. */
     public Identifier current() {
         NativeImage[] ready = frames;
-        if (ready == null) {
+        int have = loaded;
+        if (ready == null || have < ready.length) {
             startLoading();
-            return null;
+            if (ready == null || have == 0) {
+                return null;
+            }
         }
         if (texture == null) {
             texture = new NativeImageBackedTexture(id::toString, W, H, false);
             MinecraftClient.getInstance().getTextureManager().registerTexture(id, texture);
         }
-        int frame = (int) ((System.currentTimeMillis() / frameMs) % ready.length);
+        int frame = have < ready.length ? 0 : (int) ((System.currentTimeMillis() / frameMs) % ready.length);
         if (frame != shown && texture.getImage() != null) {
             shown = frame;
             texture.getImage().copyFrom(ready[frame]);
@@ -59,11 +66,16 @@ public final class AnimatedIcon {
         }
         loading = true;
         Thread t = new Thread(() -> {
+            boolean slot = false;
             try {
                 int count = source.count();
+                // the first frame may have to be downloaded: the others must not wait for that
+                BufferedImage first = source.read(0);
+                SLOTS.acquireUninterruptibly();
+                slot = true;
                 NativeImage[] out = new NativeImage[count];
                 for (int i = 0; i < count; i++) {
-                    BufferedImage img = source.read(i);
+                    BufferedImage img = i == 0 ? first : source.read(i);
                     if (img == null) {
                         loadFailed();
                         return;
@@ -88,14 +100,23 @@ public final class AnimatedIcon {
                         }
                     }
                     out[i] = n;
+                    if (i == 0) {
+                        loaded = 0;
+                        frames = out;
+                    }
+                    loaded = i + 1;
                 }
-                frames = out;
             } catch (Exception e) {
                 BaulooStylesClient.LOGGER.warn("Animated icon {} could not load: {}", id, e.toString());
                 loadFailed();
+            } finally {
+                if (slot) {
+                    SLOTS.release();
+                }
             }
         }, "Bauloo Cape Icon");
         t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
         t.start();
     }
 }

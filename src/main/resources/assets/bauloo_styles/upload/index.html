@@ -81,6 +81,12 @@
   .ghost:hover { color: var(--text); }
   button:disabled { opacity: .5; cursor: default; }
 
+  /* gold strip on top for players who came here with a VIP key; gone once a key is saved */
+  .haskey { display: flex; align-items: center; gap: 14px; width: 100%; border: 0; border-radius: 12px; padding: 14px 18px 14px 22px;
+            background: #2a2110; color: #f3d48a; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+  .haskey:hover { background: #352a14; }
+  .haskey b { margin-left: auto; background: #e8b84a; color: #3a2806; border-radius: 8px; padding: 8px 16px; }
+
   .list { display: grid; gap: 6px; }
   .item { display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: 8px; padding: 9px 12px; }
   .item b { font-weight: 500; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -95,6 +101,7 @@
 <body>
 <header><div class="logo"></div><b>BAULOO</b><span>Style upload</span><span class="players" id="players"></span></header>
 <main>
+  <button class="haskey" id="hasKey" hidden><span>Got a VIP key?</span><b>Enter it here</b></button>
   <section class="card">
     <h2><i>1</i>What do you want to add?</h2>
     <div class="cats" id="cats"></div>
@@ -137,10 +144,10 @@
   </section>
 
   <section class="card" id="keyCard">
-    <h2>Publish key</h2>
+    <h2>VIP key / Publish key</h2>
     <p class="note" id="keyInfo" style="margin:0 0 12px"></p>
     <div class="row" id="keyForm" style="grid-template-columns: 1fr auto">
-      <input type="password" id="keyInput" placeholder="Paste the key bauloo gave you" autocomplete="off" spellcheck="false">
+      <input type="password" id="keyInput" placeholder="Paste your key here" autocomplete="off" spellcheck="false">
       <button class="btn ghost" id="keySave">Save key</button>
     </div>
     <div class="actions" id="keyOwned" hidden><button class="btn ghost" id="keyClear">Remove key from this PC</button></div>
@@ -159,6 +166,7 @@
   <section class="card" id="onlineCard" hidden>
     <h2>Who plays</h2>
     <p class="note" style="margin:0 0 12px">Only you see this. Everyone who ever played, online ones first.</p>
+    <div class="list" id="versionList" style="margin-bottom:12px"></div>
     <div class="list" id="onlineList"></div>
   </section>
 
@@ -419,12 +427,18 @@
     el.append(a, " and ask for access. Got a key? ");
     const have = document.createElement("a");
     have.textContent = "Enter it here";
-    have.onclick = () => { $("keyCard").hidden = false; $("keyInput").focus(); $("keyCard").scrollIntoView({ behavior: "smooth" }); };
+    have.onclick = toKey;
     el.append(have, ".");
     $("output").hidden = true;
   };
 
   // publish key (friends) and access keys (bauloo)
+  function toKey() {
+    $("keyCard").hidden = false;
+    $("keyInput").focus({ preventScroll: true });
+    $("keyCard").scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  $("hasKey").onclick = toKey;
   const post = (path, body) => fetch(q(path), { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body || {}) }).then(r => r.json());
   $("keySave").onclick = () => {
@@ -503,6 +517,16 @@
     post("/api/online").then(r => {
       const list = $("onlineList"); list.textContent = "";
       if (!r.ok) { const p = document.createElement("div"); p.className = "empty"; p.textContent = r.message; list.append(p); return; }
+      const vl = $("versionList"); vl.textContent = "";
+      // how many play each version (online now / today / ever); "older" = before 1.6.4
+      for (const v of (r.versions || [])) {
+        const row = document.createElement("div"); row.className = "item";
+        const label = document.createElement("b"); label.style.width = "120px"; label.textContent = v.version;
+        const n = document.createElement("small");
+        n.textContent = `${v.online} online now · ${v.today} today · ${v.total} ever`;
+        row.append(label, n);
+        vl.append(row);
+      }
       if (!r.players.length) { const p = document.createElement("div"); p.className = "empty"; p.textContent = "Nobody yet."; list.append(p); return; }
       for (const pl of r.players) {
         const row = document.createElement("div"); row.className = "item";
@@ -510,7 +534,8 @@
         when.textContent = pl.online ? "online now" : (pl.ago < 3600 ? Math.round(pl.ago / 60) + " min ago" : pl.ago < 172800 ? Math.round(pl.ago / 3600) + " h ago" : Math.round(pl.ago / 86400) + " days ago");
         if (pl.online) when.style.color = "var(--accent)";
         const name = document.createElement("b"); name.textContent = pl.name;
-        row.append(when, name);
+        const ver = document.createElement("small"); ver.style.marginLeft = "auto"; ver.textContent = pl.version || "older";
+        row.append(when, name, ver);
         list.append(row);
       }
     }).catch(() => {});
@@ -551,6 +576,7 @@
       // Key card: always visible, so friends find where to paste the key bauloo gave them.
       const hasKey = !!s.role;
       $("keyForm").hidden = hasKey;
+      $("hasKey").hidden = hasKey || s.git;
       $("keyOwned").hidden = !hasKey;
       if (hasKey) note("keyInfo", s.role === "vip" || s.role === "media" ? `${s.role === "vip" ? "VIP" : "Media"} key of ${s.who}: ${s.role === "vip" ? "gold" : "pink"} tornado and My Packs. Publishing for everyone needs an upload key.` : `Publishing as ${s.who}${s.role === "admin" ? " (admin)" : ""}.`, "good");
       else if (s.git) note("keyInfo", "This PC publishes straight to GitHub. Enter your admin key to hand out keys to friends.");

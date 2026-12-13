@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
  */
 public final class CloudCategories {
 
-    public static final int SLOTS = 12;
+    public static final int SLOTS = 24;
     private static final Pattern ID = Pattern.compile("^[a-z][a-z0-9]{1,15}$");
     private static final Pattern ICON = Pattern.compile("^[a-z0-9_.-]+:[a-z0-9_./-]+$");
     private static final Pattern PATH = Pattern.compile("^assets/[a-z0-9_./$-]+$");

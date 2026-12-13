@@ -27,26 +27,43 @@ public final class BuiltInCapes {
             {"vortex", "Vortex", "yes"},
             {"daydream", "Daydream", "yes"},
             {"snake_blade", "Snake Blade", "no"},
-            {"haunted_night", "Haunted Night", "no"},
-            {"pumpkin_king", "Pumpkin King", "no"},
+            {"black_sun", "Black Sun", "no"},
+            {"blood_torii", "Blood Torii", "no"},
+            {"great_wave", "Great Wave", "no"},
+            {"contour", "Contour", "no"},
+            {"dragon_eye", "Dragon Eye", "no"},
+            {"silent_night", "Silent Night", "no"},
+            {"aurora", "Aurora", "no"},
+            {"last_ronin", "Last Ronin", "no"},
+            {"final_cut", "Final Cut", "no"},
+            {"summer_sky", "Summer Sky", "no"},
+            {"moon_wolf", "Moon Wolf", "no"},
+            {"red_thunder", "Red Thunder", "no"},
+            {"the_duel", "The Duel", "no"},
+            {"last_crossing", "Last Crossing", "no"},
+            {"cherry_hill", "Cherry Hill", "no"},
+            {"three_cranes", "Three Cranes", "no"},
+            {"lighthouse", "Lighthouse", "no"},
     };
 
     /** key -> { SHA-256, size } of capes/<key>.zip in the cloud repo; a download that differs is thrown away */
-    private static final Map<String, String[]> ZIPS = Map.of(
+    private static final Map<String, String[]> ZIPS = new HashMap<>(Map.of(
             "tornado_night", new String[]{"2a23961df066728029462013ec2682372156df59fae746f79d2f95de1663eacd", "379398"},
             "crimson", new String[]{"2d5c3e59880f24fee28f6a3f3311aa602a4f89e9f06bee5e3bd0843a715c4b72", "210876"},
             "vortex", new String[]{"0d37752971c627d5da7378767c7925ef434c83adbb160cec96c64a1399f929c5", "648954"},
             "daydream", new String[]{"d7c8f1211b9fe3736ca3bbbc558b3ed99556568bf1c8ba04f3f1ed777ac075c5", "275923"},
-            "snake_blade", new String[]{"035478dd453d19489b029375a7a194523d569939d90b0255789e24aa2de73790", "662290"},
-            "haunted_night", new String[]{"1bf229cfb873876172a6badb94e7ebdc4980e58af7666582f8bd50652a0024af", "650717"},
-            "pumpkin_king", new String[]{"6a9cbc676cb7e31037a0540beccdadc10625e28e7ab4a637c9e7b06bb97dcb56", "756183"});
+            "snake_blade", new String[]{"035478dd453d19489b029375a7a194523d569939d90b0255789e24aa2de73790", "662290"}));
+
+    static {
+        ZIPS.putAll(NewCapes.ZIPS);
+    }
+
     private static final long RETRY_MS = 30_000L;
     private static final Map<String, Long> FAILED = new ConcurrentHashMap<>();
+    private static final Map<String, Object> LOCKS = new ConcurrentHashMap<>();
     private static final int FRAMES = 36;
     private static final int FPS = 12;
-    private static final Map<String, AnimatedCape> CAPES = new HashMap<>();
     private static final Map<String, AnimatedIcon> ICONS = new HashMap<>();
-    private static String active;
 
     private BuiltInCapes() {
     }
@@ -83,11 +100,18 @@ public final class BuiltInCapes {
     }
 
     /** The cape's frames are on disk (downloads them the first time). Loader threads only, never the render thread. */
-    private static synchronized boolean downloaded(String key) {
+    private static boolean downloaded(String key) {
         String[] zip = ZIPS.get(key);
         if (zip == null) {
             return false;
         }
+        // one lock per cape: a slow or missing one must not hold up the others
+        synchronized (LOCKS.computeIfAbsent(key, k -> new Object())) {
+            return downloaded(key, zip);
+        }
+    }
+
+    private static boolean downloaded(String key, String[] zip) {
         Path folder = folder(key);
         try {
             Path marker = folder.resolve("sha256");
@@ -111,23 +135,17 @@ public final class BuiltInCapes {
     }
 
     /** The texture for this moment, or null while it loads. Render thread only. */
-    public static Identifier current(String key) {
-        if (active != null && !active.equals(key)) {
-            AnimatedCape old = CAPES.remove(active);
-            if (old != null) {
-                old.release();
+    public static Identifier current(String key, boolean trying) {
+        java.util.function.Supplier<AnimatedCape> make = () -> {
+            boolean tint = true;
+            for (String[] e : LIST) {
+                if (e[0].equals(key)) {
+                    tint = "yes".equals(e[2]);
+                }
             }
-        }
-        active = key;
-        boolean tint = true;
-        for (String[] e : LIST) {
-            if (e[0].equals(key)) {
-                tint = "yes".equals(e[2]);
-            }
-        }
-        boolean tintable = tint;
-        return CAPES.computeIfAbsent(key, k -> new AnimatedCape(
-                Identifier.of(BaulooStylesClient.MOD_ID, "cosmetics/builtin/" + k), frames(k), FPS, tintable)).current();
+            return new AnimatedCape(Identifier.of(BaulooStylesClient.MOD_ID, "cosmetics/builtin/" + key), frames(key), FPS, tint);
+        };
+        return trying ? CapeSlots.tried(key, make) : CapeSlots.worn(key, make);
     }
 
     /** The moving picture for the menu card, or null while it loads. */

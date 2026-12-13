@@ -18,7 +18,7 @@ import java.util.List;
 public final class WhatsNew {
 
     public record Notes(String from, String to, String heroCape, String heroTitle, String heroText, String open,
-                        List<String[]> items) {
+                        String vipTitle, String vipText, List<String[]> items) {
     }
 
     private WhatsNew() {
@@ -65,8 +65,11 @@ public final class WhatsNew {
             // "cape" is optional (no picture), "open" picks the page of the main button
             String cape = hero.has("cape") ? hero.get("cape").getAsString() : "";
             String open = root.has("open") ? root.get("open").getAsString() : "cosmetics";
+            // "vip" is optional: the golden bar at the top
+            JsonArray vip = root.has("vip") ? root.getAsJsonArray("vip") : null;
             return new Notes(last, now, cape, hero.get("title").getAsString(),
-                    hero.get("text").getAsString(), open, items);
+                    hero.get("text").getAsString(), open,
+                    vip == null ? "" : vip.get(0).getAsString(), vip == null ? "" : vip.get(1).getAsString(), items);
         } catch (Exception e) {
             BaulooStylesClient.LOGGER.warn("What's new could not be read: {}", e.toString());
             return null;

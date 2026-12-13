@@ -27,7 +27,7 @@ public final class SpotifyHud {
     private static void render(DrawContext ctx) {
         MinecraftClient mc = MinecraftClient.getInstance();
         StylesUiConfig.load();
-        String title = SpotifyNowPlaying.title;
+        String title = SpotifyLyrics.testing() ? "Afterglow" : SpotifyNowPlaying.title;
         if (!StylesUiConfig.spotifyHud || title == null || mc.options.hudHidden) {
             return;
         }
@@ -50,14 +50,14 @@ public final class SpotifyHud {
         int sw = ctx.getScaledWindowWidth();
         int sh = ctx.getScaledWindowHeight();
         int cardW = Math.round(W * size);
-        int cardH = Math.round(H * size);
+        int cardH = Math.round((H + (SpotifyLyrics.onCard() ? SpotifyLyrics.H : 0)) * size);
         int x = StylesUiConfig.spotifyX < 0 ? Math.round(6 * k) : Math.round(StylesUiConfig.spotifyX * Math.max(0, sw - cardW));
         int y = StylesUiConfig.spotifyY < 0 ? Math.round(6 * k) : Math.round(StylesUiConfig.spotifyY * Math.max(0, sh - cardH));
         var m = ctx.getMatrices();
         m.pushMatrix();
         m.translate(x, y);
         m.scale(size, size);
-        draw(ctx, mc.textRenderer, 0, 0, title, SpotifyNowPlaying.artist, alpha);
+        draw(ctx, mc.textRenderer, 0, 0, title, SpotifyLyrics.testing() ? "Nova Lane" : SpotifyNowPlaying.artist, alpha);
         m.popMatrix();
     }
 
@@ -73,7 +73,7 @@ public final class SpotifyHud {
     }
 
     public static int h() {
-        return Math.round(H * StylesUiConfig.spotifyScale);
+        return Math.round((H + (SpotifyLyrics.onCard() ? SpotifyLyrics.H : 0)) * StylesUiConfig.spotifyScale);
     }
 
     /** Where the card sits; spotifyX/Y are shares of the free space, -1 = default corner. */
@@ -97,7 +97,14 @@ public final class SpotifyHud {
 
     private static final Identifier CIRCLE = Identifier.of(BaulooStylesClient.MOD_ID, "textures/gui/hud_circle.png");
     private static final Identifier GLOW = Identifier.of(BaulooStylesClient.MOD_ID, "textures/gui/hud_glow.png");
-    private static final Identifier FONT = Identifier.of(BaulooStylesClient.MOD_ID, "hud");
+    public static final String[] FONTS = {"Poppins", "Minecraft", "Uniform"};
+    private static final Identifier[] FONT_IDS = {Identifier.of(BaulooStylesClient.MOD_ID, "hud"),
+            Identifier.ofVanilla("default"), Identifier.ofVanilla("uniform")};
+
+    /** the font picked for the card and its lyrics */
+    public static Identifier font() {
+        return FONT_IDS[Math.max(0, Math.min(FONT_IDS.length - 1, StylesUiConfig.spotifyFont))];
+    }
 
     /** The card: cover, title, artist, equaliser, progress. Also used by the menu and the move screen. */
     public static void draw(DrawContext ctx, TextRenderer font, int x, int y, String title, String artist, float alpha) {
@@ -155,6 +162,7 @@ public final class SpotifyHud {
             ctx.drawTextWithShadow(font, styled(time(played) + "  /  " + time(length)), 0, 0, (a << 24) | 0xD8D6E2);
             m.popMatrix();
         }
+        SpotifyLyrics.draw(ctx, font, x, y + H + 3, W, color, alpha);
     }
 
     private static String time(long ms) {
@@ -173,7 +181,7 @@ public final class SpotifyHud {
     }
 
     /** Rounded rectangle with soft corners (quarters of the circle texture). */
-    private static void roundRect(DrawContext ctx, int x, int y, int w, int h, int r, int color) {
+    static void roundRect(DrawContext ctx, int x, int y, int w, int h, int r, int color) {
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, CIRCLE, x, y, 0, 0, r, r, 32, 32, 64, 64, color);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, CIRCLE, x + w - r, y, 32, 0, r, r, 32, 32, 64, 64, color);
         ctx.drawTexture(RenderPipelines.GUI_TEXTURED, CIRCLE, x, y + h - r, 0, 32, r, r, 32, 32, 64, 64, color);
@@ -184,7 +192,7 @@ public final class SpotifyHud {
     }
 
     private static Text styled(String value) {
-        return Text.literal(value).styled(style -> style.withFont(new StyleSpriteSource.Font(FONT)));
+        return Text.literal(value).styled(style -> style.withFont(new StyleSpriteSource.Font(font())));
     }
 
     private static Text trim(TextRenderer font, String value, int max) {

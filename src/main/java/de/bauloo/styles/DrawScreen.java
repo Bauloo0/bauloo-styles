@@ -32,6 +32,11 @@ import java.util.zip.ZipOutputStream;
  * Draw your own: paint a 16x16 texture pixel by pixel. A drawing is saved as a private upload
  * named drawn_*.zip, so it shows up in its collection like any style - but it never leaves this PC:
  * preset sharing, preset keys and EXPORT all leave drawings out (bauloo's wish).
+ * The crosshair is the one target without a collection: 31 x 31 (the top left of a 32 wide canvas),
+ * and SAVE makes it your crosshair right away (Extras > Crosshair, shape Draw), with every pixel in its colour.
+ * Its effects (CrosshairFx) are switched on here too and apply right away.
+ * Items (totem, pearl, gap, sword) can move: an ANIMATION makes the frames from the drawing (shine, pulse, ...)
+ * or you draw every frame yourself ("Own frames"); SAVE writes an animated texture (strip + .mcmeta).
  */
 public class DrawScreen extends Screen {
 
@@ -46,7 +51,8 @@ public class DrawScreen extends Screen {
             new Target(Tab.TOTEM, "Totem", "textures/item/totem_of_undying.png"),
             new Target(Tab.PEARL, "Pearl", "textures/item/ender_pearl.png"),
             new Target(Tab.GAP, "Gap", "textures/item/golden_apple.png"),
-            new Target(Tab.SWORD, "Sword", "textures/item/netherite_sword.png"));
+            new Target(Tab.SWORD, "Sword", "textures/item/netherite_sword.png"),
+            new Target(null, "Crosshair", ""));
 
     public static final String DRAWN = "drawn_";
     private static final String META =
@@ -58,11 +64,30 @@ public class DrawScreen extends Screen {
 
     private enum Tool { PENCIL, ERASER, FILL, PICK }
 
+    private static final String[] ANIMS = {"Off", "Shine", "Pulse", "Rainbow", "Fire", "Electric", "Sparkle", "Drip", "Wave",
+            "Own frames"};
+    private static final int OWN = ANIMS.length - 1;
+    private static final int[] ANIM_COLORS = {0xFFFFFFFF, 0xFFFFD646, 0xFF5AD7FF, 0xFFFF78C8, 0xFFE8364F, 0xFFAA6EFF};
+    private static final int MAX_FRAMES = 16;
+    private int anim;
+    private int animFps = 10;
+    private int animStrength = 85;
+    private int animColor = 0xFFFFFFFF;
+    private boolean bladeOnly = true;
+    /** Own frames: every frame; the one at frameAt is being painted in px (its slot is only current after a switch) */
+    private final List<int[]> frames = new ArrayList<>();
+    private int frameAt;
+    private boolean onion = true;
+
     private final Screen parent;
     private int target = 3;
     private Tool tool = Tool.PENCIL;
     private boolean mirror;
-    private final int[] px = new int[256];
+    private int[] px = new int[256];
+    /** crosshair pixels per side: 15 or 31 */
+    private int xres = 31;
+    /** the crosshair canvas is 32 wide so both sizes fit */
+    private static final int XSTRIDE = 32;
     private int[] base = new int[256];
     /** the texture as it is in the game now (crystal: the full sheet, scaled to 128x64) */
     private BufferedImage full;
@@ -127,6 +152,21 @@ public class DrawScreen extends Screen {
         return TARGETS.get(target);
     }
 
+    /** drawing the crosshair (31 x 31, no collection) */
+    private boolean xhair() {
+        return current().tab() == null;
+    }
+
+    /** pixels per side on the canvas: 15 or 31 for the crosshair, 16 for everything else */
+    private int n() {
+        return xhair() ? xres : 16;
+    }
+
+    /** row length of px */
+    private int stride() {
+        return xhair() ? XSTRIDE : 16;
+    }
+
     private static BufferedImage read(String path) {
         MinecraftClient mc = MinecraftClient.getInstance();
         try {
@@ -167,8 +207,27 @@ public class DrawScreen extends Screen {
     private void load() {
         Target t = current();
         anchorSides.clear();
+        anim = 0;
+        frames.clear();
+        frameAt = 0;
         face = 0;
         sameAll = true;
+        if (xhair()) {
+            // starts from the crosshair you have now; the eraser makes pixels see-through
+            full = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+            xres = 31; // always 31 x 31 now: 15 x 15 was too coarse (bauloo); older 15 x 15 drawings are scaled up
+            base = new int[XSTRIDE * XSTRIDE];
+            int[] start = StylesCrosshair.current(XSTRIDE, xres);
+            faceBases = new int[][]{base};
+            faces = new int[][]{start.clone()};
+            px = start.clone();
+            mirror = true;
+            big = false;
+            undo.clear();
+            redo.clear();
+            return;
+        }
+        px = new int[256];
         BufferedImage img = read(t.texture());
         if (img == null) {
             message = "Could not load the " + t.label().toLowerCase(Locale.ROOT) + " texture";
@@ -233,7 +292,7 @@ public class DrawScreen extends Screen {
         }
         faces[face] = px.clone();
         face = i;
-        System.arraycopy(faces[i], 0, px, 0, 256);
+        System.arraycopy(faces[i], 0, px, 0, px.length);
         base = faceBases[i];
     }
 
@@ -260,26 +319,28 @@ public class DrawScreen extends Screen {
     // undo holds every side at once: [side, sameAll, side 0 pixels, side 1 pixels, ...]
     private int[] snapshot() {
         faces[face] = px.clone();
-        int[] out = new int[2 + faces.length * 256];
+        int len = px.length;
+        int[] out = new int[2 + faces.length * len];
         out[0] = face;
         out[1] = sameAll ? 1 : 0;
         for (int i = 0; i < faces.length; i++) {
-            System.arraycopy(faces[i], 0, out, 2 + i * 256, 256);
+            System.arraycopy(faces[i], 0, out, 2 + i * len, len);
         }
         return out;
     }
 
     private void restore(int[] snap) {
-        if (snap.length != 2 + faces.length * 256) {
+        int len = px.length;
+        if (snap.length != 2 + faces.length * len) {
             return;
         }
         face = snap[0];
         sameAll = snap[1] == 1;
         for (int i = 0; i < faces.length; i++) {
-            faces[i] = new int[256];
-            System.arraycopy(snap, 2 + i * 256, faces[i], 0, 256);
+            faces[i] = new int[len];
+            System.arraycopy(snap, 2 + i * len, faces[i], 0, len);
         }
-        System.arraycopy(faces[face], 0, px, 0, 256);
+        System.arraycopy(faces[face], 0, px, 0, len);
         base = faceBases[face];
     }
 
@@ -308,15 +369,25 @@ public class DrawScreen extends Screen {
     }
 
     private void set(int x, int y) {
-        int value = tool == Tool.ERASER ? base[y * 16 + x] : color;
-        px[y * 16 + x] = value;
+        int st = stride();
+        int value = tool == Tool.ERASER ? base[y * st + x] : color;
+        px[y * st + x] = value;
+        if (mirror && xhair()) {
+            // the crosshair mirrors to all four sides around its middle pixel
+            int m = xres - 1;
+            px[y * st + m - x] = value;
+            px[(m - y) * st + x] = value;
+            px[(m - y) * st + m - x] = value;
+            return;
+        }
         if (mirror) {
             px[y * 16 + 15 - x] = tool == Tool.ERASER ? base[y * 16 + 15 - x] : color;
         }
     }
 
     private void fill(int x, int y) {
-        int from = px[y * 16 + x];
+        int st = stride();
+        int from = px[y * st + x];
         if (from == color) {
             return;
         }
@@ -324,10 +395,10 @@ public class DrawScreen extends Screen {
         todo.add(new int[]{x, y});
         while (!todo.isEmpty()) {
             int[] p = todo.poll();
-            if (p[0] < 0 || p[0] > 15 || p[1] < 0 || p[1] > 15 || px[p[1] * 16 + p[0]] != from) {
+            if (p[0] < 0 || p[0] >= n() || p[1] < 0 || p[1] >= n() || px[p[1] * st + p[0]] != from) {
                 continue;
             }
-            px[p[1] * 16 + p[0]] = color;
+            px[p[1] * st + p[0]] = color;
             todo.add(new int[]{p[0] + 1, p[1]});
             todo.add(new int[]{p[0] - 1, p[1]});
             todo.add(new int[]{p[0], p[1] + 1});
@@ -338,7 +409,7 @@ public class DrawScreen extends Screen {
     private void paintAt(double mx, double my, boolean start) {
         int x = (int) Math.floor((mx - canvasX) / cell);
         int y = (int) Math.floor((my - canvasY) / cell);
-        if (x < 0 || x > 15 || y < 0 || y > 15) {
+        if (x < 0 || x >= n() || y < 0 || y >= n()) {
             return;
         }
         paintCell(x, y, start);
@@ -374,8 +445,8 @@ public class DrawScreen extends Screen {
     /** start: remember for undo; first: the first touch (fill and pick only work on that) */
     private void paintCell(int x, int y, boolean start, boolean first) {
         if (tool == Tool.PICK) {
-            if ((px[y * 16 + x] >>> 24) != 0) {
-                setColor(px[y * 16 + x]);
+            if ((px[y * stride() + x] >>> 24) != 0) {
+                setColor(px[y * stride() + x]);
             }
             tool = Tool.PENCIL;
             return;
@@ -396,11 +467,8 @@ public class DrawScreen extends Screen {
         color = argb | 0xFF000000;
         float[] hsv = StylesTheme.toHsv(color & 0xFFFFFF);
         hue = hsv[0];
+        saturation = hsv[1];
         value = hsv[2];
-    }
-
-    private void colorFromBars() {
-        color = 0xFF000000 | StylesTheme.hsv(hue, value > 0.98F ? 0.75F : 0.85F, Math.max(0.08F, value));
     }
 
     /** the colours in the drawing, most used first, at most 12 */
@@ -438,6 +506,12 @@ public class DrawScreen extends Screen {
     }
 
     private void save() {
+        if (xhair()) {
+            StylesCrosshair.saveColored(px, XSTRIDE, xres);
+            StylesUiConfig.save();
+            message = "Saved - this is your crosshair now (Extras > Crosshair)";
+            return;
+        }
         String slug = slug();
         if (slug.isEmpty()) {
             message = "Give your drawing a name first";
@@ -451,6 +525,14 @@ public class DrawScreen extends Screen {
             if (t.tab() == Tab.CRYSTAL) {
                 BufferedImage sheet = new BufferedImage(128, 64, BufferedImage.TYPE_INT_ARGB);
                 sheet.getGraphics().drawImage(full, 0, 0, null);
+                if (glassSheet != null) {
+                    // the glass of the style you picked (the left half of the top: both cages use it)
+                    for (int y = 0; y < 32; y++) {
+                        for (int x = 0; x < 64; x++) {
+                            sheet.setRGB(x, y, glassSheet.getRGB(x, y));
+                        }
+                    }
+                }
                 for (int k = 0; k < CORE.length; k++) {
                     int[] g = sameAll ? px : faceNow(k);
                     for (int i = 0; i < 256; i++) {
@@ -479,6 +561,23 @@ public class DrawScreen extends Screen {
                 if (!java.util.Arrays.equals(faceNow(2), faceBases[2])) {
                     files.put(dir + "textures/block/respawn_anchor_bottom.png", png(image16(faceNow(2))));
                 }
+            } else if (animOn()) {
+                // an animated texture: every frame under each other, plus how long each frame stays
+                if (ownFrames()) {
+                    frames.set(frameAt, px.clone());
+                }
+                int n = frameCount();
+                BufferedImage strip = new BufferedImage(16, 16 * n, BufferedImage.TYPE_INT_ARGB);
+                for (int f = 0; f < n; f++) {
+                    int[] g = animFrame(f);
+                    for (int i = 0; i < 256; i++) {
+                        strip.setRGB(i % 16, f * 16 + i / 16, g[i]);
+                    }
+                }
+                files.put(dir + t.texture(), png(strip));
+                int ticks = Math.max(1, Math.round(20F / animFps));
+                files.put(dir + t.texture() + ".mcmeta",
+                        ("{\"animation\": {\"frametime\": " + ticks + "}}\n").getBytes(StandardCharsets.UTF_8));
             } else {
                 files.put(dir + t.texture(), png(image16(px)));
             }
@@ -516,6 +615,9 @@ public class DrawScreen extends Screen {
         if (count < 0 || countVersion != StylesUploadManager.version()) {
             int n = 0;
             for (Target t : TARGETS) {
+                if (t.tab() == null) {
+                    continue; // the crosshair is a setting, not a file
+                }
                 for (Path p : StylesUploadManager.list(t.tab().prefix)) {
                     if (p.getFileName().toString().startsWith(DRAWN)) {
                         n++;
@@ -570,10 +672,243 @@ public class DrawScreen extends Screen {
         hits.add(new Hit(x, y, w, h, action));
     }
 
+    // ---------------------------------------------------------------- the new layout (bauloo, 2026-12-11)
+
+    /** 12 x 12 pixel icons for the tool buttons ('#' = drawn) */
+    private static final java.util.Map<String, String[]> ICONS = java.util.Map.of(
+            "pencil", new String[]{"..........##", ".........#.#", "........#.#.", ".......#.#..", "......#.#...", ".....#.#....",
+                    "....#.#.....", "...#.#......", "..##.#......", ".####.......", ".###........", "##.........."},
+            "eraser", new String[]{"............", "......####..", ".....#....#.", "....#....#.#", "...#....#..#", "..#....#..#.",
+                    ".#######..#.", ".#.....#.#..", ".#.....##...", ".#######....", "............", "############"},
+            "fill", new String[]{"....##......", "...#..#.....", "...#..##....", "..#.##..#...", ".#.####..#..", "#.######..#.",
+                    ".#.######.#.", "..#.#####.#.", "...#.###..##", "....#.#...##", ".....#....##", "..........#."},
+            "pick", new String[]{"........###.", ".......#####", "......######", ".....#.####.", "....#.#.##..", "...#.#.#....",
+                    "..#.#.#.....", ".#.#.#......", "#.#.#.......", "##.#........", "###.........", "............"},
+            "mirror", new String[]{".....##.....", "..#..##..#..", ".##..##..##.", "###..##..###", "###..##..###", ".##..##..##.",
+                    "..#..##..#..", ".....##.....", ".....##.....", ".....##.....", ".....##.....", "............"},
+            "undo", new String[]{"............", "...#........", "..##........", ".#######....", "########....", ".#######.#..",
+                    "..##......#.", "...#......#.", "..........#.", ".........#..", "......###...", "............"},
+            "redo", new String[]{"............", "........#...", "........##..", "....#######.", "....########", "..#.#######.",
+                    ".#......##..", ".#......#...", ".#..........", "..#.........", "...###......", "............"});
+
+    /** the colours to click: greys, then the basics (the texture's own colours come first, see palette()) */
+    private static final int[] BASICS = {
+            0xFFFFFFFF, 0xFFC8C8C8, 0xFF8C8C8C, 0xFF505050, 0xFF1E1E1E, 0xFF000000,
+            0xFFE8364F, 0xFFFF6E96, 0xFFFF9628, 0xFFFFDC3C, 0xFF965A28, 0xFF5A3219,
+            0xFF50D25A, 0xFF1E823C, 0xFF5AD7FF, 0xFF286EDC, 0xFF9B5CFF, 0xFF5A28A0};
+
+    /** "More colours": the colour square (saturation x brightness) and the hue bar */
+    private boolean moreColours;
+    private float saturation = 0.75F;
+    private int squareX;
+    private int squareY;
+    private int squareW;
+    private int squareH;
+
+    /** crystal: whose glass goes around your core ("" = the glass you have in the game now) */
+    private String glassId = "";
+    private BufferedImage glassSheet;
+    private String glassLoading = "";
+    private int glassScroll;
+    private boolean showGlass = true;
+    private boolean spin = true;
+
+    private void icon(DrawContext ctx, String name, int x, int y, int col) {
+        String[] rows = ICONS.get(name);
+        for (int r = 0; r < rows.length; r++) {
+            for (int k = 0; k < rows[r].length(); k++) {
+                if (rows[r].charAt(k) == '#') {
+                    ctx.fill(x + k, y + r, x + k + 1, y + r + 1, col);
+                }
+            }
+        }
+    }
+
+    private void iconButton(DrawContext ctx, int x, int y, String icon, String tip, boolean on, int mx, int my, Runnable action) {
+        StylesTheme c = StylesUiConfig.theme();
+        boolean hover = in(mx, my, x, y, 18, 18);
+        box(ctx, x, y, 18, 18, on ? c.accent : hover ? c.surfaceHover : c.surface2);
+        icon(ctx, icon, x + 3, y + 3, on ? c.onAccent : hover ? c.text : c.textSoft);
+        hits.add(new Hit(x, y, 18, 18, action));
+        if (hover) {
+            tooltipText = tip;
+        }
+    }
+
+    private String tooltipText = "";
+    /** small windows: 0 = the colours, 1 = sides / animation / effects */
+    private int leftPanel;
+
+    /** every side back to the texture you started from */
+    private void startOver() {
+        remember();
+        for (int i = 0; i < faces.length; i++) {
+            faces[i] = faceBases[i].clone();
+        }
+        System.arraycopy(faceBases[face], 0, px, 0, px.length);
+    }
+
+    /** the red number and the title of a step */
+    private void step(DrawContext ctx, int n, String title, int x, int y) {
+        StylesTheme c = StylesUiConfig.theme();
+        box(ctx, x, y, 11, 11, c.accent);
+        ctx.drawText(textRenderer, String.valueOf(n), x + 6 - textRenderer.getWidth(String.valueOf(n)) / 2, y + 2, c.onAccent, false);
+        ctx.drawText(textRenderer, title, x + 15, y + 2, c.text, false);
+    }
+
+    /** the swatches: up to 6 colours of the texture, then the basics */
+    private List<Integer> palette() {
+        List<Integer> out = new ArrayList<>(used());
+        if (out.size() > 6) {
+            out = new ArrayList<>(out.subList(0, 6));
+        }
+        while (out.size() < 6 && out.size() > 0) {
+            out.add(0);
+        }
+        for (int b : BASICS) {
+            out.add(b);
+        }
+        return out;
+    }
+
+    private void colourFromSquare() {
+        color = 0xFF000000 | StylesTheme.hsv(hue, saturation, value);
+    }
+
+    // ---------------------------------------------------------------- glass
+
+    private List<StylesCloud.Style> glassStyles() {
+        return StylesCloud.of(Tab.CRYSTAL.prefix);
+    }
+
+    /** the six glass sides (front, right, back, left, top, bottom), like CORE but 64 to the left */
+    private int[][] glassFaces() {
+        BufferedImage src = glassSheet != null ? glassSheet : full;
+        if (src == null || src.getWidth() < 128) {
+            return null;
+        }
+        int[][] out = new int[6][];
+        for (int i = 0; i < 6; i++) {
+            out[i] = grid(src, CORE[i][0] - 64, CORE[i][1]);
+        }
+        return out;
+    }
+
+    private void pickGlass(StylesCloud.Style s) {
+        if (s == null) {
+            glassId = "";
+            glassSheet = null;
+            glassLoading = "";
+            return;
+        }
+        glassLoading = s.id();
+        StylesCloud.download(s).thenAccept(ok -> MinecraftClient.getInstance().execute(() -> {
+            if (!s.id().equals(glassLoading)) {
+                return; // picked another one meanwhile
+            }
+            glassLoading = "";
+            BufferedImage sheet = ok ? crystalSheet(StylesCloud.packPath(s)) : null;
+            if (sheet == null) {
+                message = ok ? "That style has no crystal glass" : "Could not download " + s.name();
+                return;
+            }
+            glassId = s.id();
+            glassSheet = sheet;
+            message = "";
+        }));
+    }
+
+    /** the end crystal texture of a pack zip, scaled to 128 x 64, or null */
+    private static BufferedImage crystalSheet(Path zip) {
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(zip.toFile())) {
+            var e = z.stream().filter(x -> x.getName().endsWith("textures/entity/end_crystal/end_crystal.png")).findFirst();
+            if (e.isEmpty()) {
+                return null;
+            }
+            try (InputStream in = z.getInputStream(e.get())) {
+                BufferedImage img = ImageIO.read(in);
+                return img == null ? null : scaled(img, 128, 64);
+            }
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** "Glass": the glass you have now, then every crystal style of the cloud (arrows when they don't fit) */
+    private void glassRow(DrawContext ctx, int x, int y, int w, int mx, int my, boolean compact) {
+        StylesTheme c = StylesUiConfig.theme();
+        int t = compact ? 18 : 22;
+        int ty = compact ? y : y + 13;
+        ctx.drawText(textRenderer, "Glass", x, compact ? y + 5 : y + 2, c.text, false);
+        if (compact) {
+            // the label sits in front of the chips
+            int lw = textRenderer.getWidth("Glass") + 6;
+            if (in(mx, my, x, y, lw, t)) {
+                tooltipText = "Take the glass from any crystal style - you paint the core";
+            }
+            x += lw;
+            w -= lw;
+        } else {
+            ctx.drawText(textRenderer, textRenderer.trimToWidth("Take the glass from any crystal style - you paint the core", w - 40),
+                    x + 36, y + 2, c.textDim, false);
+        }
+        List<StylesCloud.Style> list = glassStyles();
+        int room = (w - 2 * 14) / (t + 3);
+        int total = list.size() + 1;
+        glassScroll = Math.max(0, Math.min(glassScroll, Math.max(0, total - room)));
+        int gx = x;
+        if (total > room) {
+            button(ctx, gx, ty, 12, t, "<", false, false, mx, my, () -> glassScroll = Math.max(0, glassScroll - room / 2));
+            gx += 14;
+        }
+        for (int i = glassScroll; i < Math.min(total, glassScroll + room); i++) {
+            StylesCloud.Style s = i == 0 ? null : list.get(i - 1);
+            String id = s == null ? "" : s.id();
+            boolean on = id.equals(glassId) && glassLoading.isEmpty() || id.equals(glassLoading);
+            boolean hover = in(mx, my, gx, ty, t, t);
+            box(ctx, gx, ty, t, t, on ? c.accent : hover ? c.surfaceHover : c.surface2);
+            ctx.fill(gx + 2, ty + 2, gx + t - 2, ty + t - 2, 0xFF46567A);
+            if (s == null) {
+                int[][] g = full != null && full.getWidth() >= 128 ? new int[][]{grid(full, 16, 16)} : null;
+                if (g != null) {
+                    tiny(ctx, g[0], gx + 3, ty + 3, t - 6);
+                }
+            } else {
+                Identifier pic = StylesCloud.preview(s);
+                if (pic != null) {
+                    ctx.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, pic, gx + 2, ty + 2, 0, 0,
+                            t - 4, t - 4, t - 4, t - 4);
+                }
+            }
+            if (id.equals(glassLoading) && !id.isEmpty()) {
+                ctx.fill(gx + 2, ty + 2, gx + t - 2, ty + t - 2, 0x99000000);
+                ctx.drawText(textRenderer, "...", gx + t / 2 - 6, ty + t / 2 - 4, c.text, false);
+            }
+            if (hover) {
+                tooltipText = s == null ? "The glass you have now" : s.name();
+            }
+            hits.add(new Hit(gx, ty, t, t, () -> pickGlass(s)));
+            gx += t + 3;
+        }
+        if (total > room) {
+            button(ctx, x + w - 12, ty, 12, t, ">", false, false, mx, my, () -> glassScroll += room / 2);
+        }
+    }
+
+    /** a 16 x 16 drawing at 1 GUI pixel per pixel */
+    private static void tiny(DrawContext ctx, int[] g, int x, int y, int n) {
+        for (int i = 0; i < 256; i++) {
+            if ((g[i] >>> 24) != 0) {
+                ctx.fill(x + i % 16 * n / 16, y + i / 16 * n / 16, x + i % 16 * n / 16 + 1, y + i / 16 * n / 16 + 1, g[i]);
+            }
+        }
+    }
+
     @Override
     public void render(DrawContext ctx, int mx, int my, float delta) {
         StylesTheme c = StylesUiConfig.theme();
         hits.clear();
+        tooltipText = "";
         ctx.fill(0, 0, width, height, c.backdrop);
         int x0 = 8;
         int y0 = 8;
@@ -582,17 +917,22 @@ public class DrawScreen extends Screen {
         box(ctx, x0, y0, x1 - x0, y1 - y0, c.frame);
 
         ctx.drawText(textRenderer, "Draw your own", x0 + 10, y0 + 9, c.text, false);
-        String sub = "Paint a texture pixel by pixel. Your drawings stay on this PC - only you can use them.";
-        ctx.drawText(textRenderer, textRenderer.trimToWidth(sub, x1 - x0 - 90), x0 + 10, y0 + 21, c.textDim, false);
         button(ctx, x1 - 60, y0 + 8, 50, 16, "BACK", false, false, mx, my, this::close);
 
-        // what to draw
+        // 1: what to draw
+        step(ctx, 1, "What do you want to draw?", x0 + 10, y0 + 24);
         int cx = x0 + 10;
+        // small windows: less air around the names, so the last one stays inside the panel
+        int names = 0;
+        for (Target t : TARGETS) {
+            names += textRenderer.getWidth(t.label()) + 4;
+        }
+        int air = Math.max(4, Math.min(14, (x1 - x0 - 16 - names) / TARGETS.size()));
         for (int i = 0; i < TARGETS.size(); i++) {
             String label = TARGETS.get(i).label();
-            int w = textRenderer.getWidth(label) + 14;
+            int w = textRenderer.getWidth(label) + air;
             final int index = i;
-            button(ctx, cx, y0 + 36, w, 16, label, i == target, false, mx, my, () -> {
+            button(ctx, cx, y0 + 39, w, 16, label, i == target, false, mx, my, () -> {
                 if (index != target) {
                     target = index;
                     full = null;
@@ -602,42 +942,151 @@ public class DrawScreen extends Screen {
             });
             cx += w + 4;
         }
-
-        int top = y0 + 60;
-        int bottom = y1 - 10;
-        // tools
-        int tx = x0 + 10;
-        int tw = 54;
-        String[] names = {"Pencil", "Eraser", "Fill", "Pick"};
-        int ty = top;
-        for (int i = 0; i < names.length; i++) {
-            Tool t = Tool.values()[i];
-            button(ctx, tx, ty, tw, 18, names[i], tool == t, false, mx, my, () -> tool = t);
-            ty += 22;
+        int top = y0 + 63;
+        boolean crystal = current().tab() == Tab.CRYSTAL;
+        // small windows / big GUI scale: everything a bit tighter
+        boolean compact = height < 330;
+        if (crystal) {
+            glassRow(ctx, x0 + 10, top - 2, x1 - x0 - 20, mx, my, compact);
+            top += compact ? 24 : 38;
         }
-        button(ctx, tx, ty, tw, 18, "Mirror", mirror, false, mx, my, () -> mirror = !mirror);
-        ty += 22;
-        button(ctx, tx, ty, tw, 18, "Undo", false, false, mx, my, this::undoStep);
-        ty += 22;
-        button(ctx, tx, ty, tw, 18, "Redo", false, false, mx, my, this::redoStep);
+        int bottom = y1 - 10;
 
-        // canvas
-        int sideW = Math.max(150, Math.min(220, (x1 - x0) / 3));
-        int room = Math.min(bottom - top, x1 - 10 - sideW - 12 - (tx + tw + 10));
-        cell = Math.max(4, room / 16);
-        int size = cell * 16;
-        canvasX = tx + tw + 10;
-        canvasY = top;
+        // three columns: colour | canvas | preview + save
+        int inner = x1 - x0 - 20;
+        int leftW = Math.max(110, Math.min(170, inner * 24 / 100));
+        int rightW = Math.max(120, Math.min(210, inner * 27 / 100));
+        int leftX = x0 + 10;
+        int rightX = x1 - 10 - rightW;
+        int midX = leftX + leftW + 12;
+        int midW = rightX - 12 - midX;
+
+        // 2: colour
+        step(ctx, 2, "Pick a colour", leftX, top);
+        int ly = top + 16;
+        // small windows: the colours and the target's extras (sides, animation, effects) take turns
+        String extra = xhair() ? "Effects" : isItem() ? "Animation" : sideNames().length > 0 ? "Sides" : null;
+        boolean tabs = compact && extra != null;
+        if (tabs) {
+            int hw = (leftW - 3) / 2;
+            button(ctx, leftX, ly, hw, 14, "Colour", leftPanel == 0, false, mx, my, () -> leftPanel = 0);
+            button(ctx, leftX + hw + 3, ly, leftW - hw - 3, 14, extra, leftPanel == 1, false, mx, my, () -> leftPanel = 1);
+            ly += 18;
+        }
+        if (!tabs || leftPanel == 0) {
+            List<Integer> pal = palette();
+            int per = 6;
+            int sw = (leftW - 16 - (per - 1) * 3) / per;
+            if (compact && sw > 13) {
+                // smaller swatches, more per row, so the sides / animation still fit under them
+                sw = 13;
+                per = Math.max(6, (leftW - 16 + 3) / (sw + 3));
+            }
+            int rows = (pal.size() + per - 1) / per;
+            int cardH = 8 + rows * (sw + 3) + 20 + (moreColours ? 74 : 0);
+            box(ctx, leftX, ly, leftW, cardH, c.surface);
+            for (int i = 0; i < pal.size(); i++) {
+                int col = pal.get(i);
+                int bx = leftX + 8 + i % per * (sw + 3);
+                int by = ly + 8 + i / per * (sw + 3);
+                if ((col >>> 24) == 0) {
+                    continue;
+                }
+                box(ctx, bx, by, sw, sw, col);
+                if ((col | 0xFF000000) == color) {
+                    outline(ctx, bx - 1, by - 1, sw + 2, sw + 2, 0xFFFFFFFF);
+                }
+                hits.add(new Hit(bx, by, sw, sw, () -> setColor(col)));
+            }
+            int my2 = ly + 8 + rows * (sw + 3);
+            button(ctx, leftX + 8, my2, leftW - 16, 14, moreColours ? "Fewer colours" : "More colours...", moreColours, false, mx, my,
+                    () -> moreColours = !moreColours);
+            if (moreColours) {
+                // the square: saturation left to right, brightness top to bottom; the hue bar under it
+                squareX = leftX + 8;
+                squareY = my2 + 20;
+                squareW = leftW - 16;
+                squareH = 44;
+                int step = 2;
+                for (int yy = 0; yy < squareH; yy += step) {
+                    for (int xx = 0; xx < squareW; xx += step) {
+                        ctx.fill(squareX + xx, squareY + yy, squareX + Math.min(squareW, xx + step), squareY + Math.min(squareH, yy + step),
+                                0xFF000000 | StylesTheme.hsv(hue, xx / (float) (squareW - 1), 1 - yy / (float) (squareH - 1)));
+                    }
+                }
+                int kx = squareX + Math.round(saturation * (squareW - 1));
+                int ky = squareY + Math.round((1 - value) * (squareH - 1));
+                outline(ctx, kx - 2, ky - 2, 5, 5, 0xFFFFFFFF);
+                hits.add(new Hit(squareX, squareY, squareW, squareH, () -> dragBar = 3));
+                int hueY = squareY + squareH + 4;
+                barX = squareX;
+                barW = squareW;
+                for (int i = 0; i < squareW; i++) {
+                    ctx.fill(squareX + i, hueY, squareX + i + 1, hueY + 6, 0xFF000000 | StylesTheme.hsv(i / (float) squareW, 1F, 1F));
+                }
+                int hk = squareX + Math.round(hue * (squareW - 1));
+                ctx.fill(hk - 1, hueY - 2, hk + 1, hueY + 8, 0xFFFFFFFF);
+                hits.add(new Hit(squareX, hueY - 3, squareW, 12, () -> dragBar = 1));
+                ctx.drawText(textRenderer, String.format("#%06X", color & 0xFFFFFF), squareX, hueY + 11, c.textDim, false);
+                box(ctx, squareX + squareW - 14, hueY + 9, 14, 10, color);
+            }
+            ly += cardH + 6;
+        }
+        if (!tabs || leftPanel == 1) {
+            // what belongs to this target: crosshair effects, item animation, the sides
+            if (xhair()) {
+                ly += effectsBox(ctx, leftX, ly, leftW, mx, my) + 6;
+            }
+            if (isItem()) {
+                ly += animBox(ctx, leftX, ly, leftW, mx, my) + 6;
+            }
+            String[] sides = sideNames();
+            if (sides.length > 0) {
+                ly += sidePicker(ctx, leftX, ly, leftW, sides, mx, my) + 6;
+            }
+        }
+
+        // 3: paint - the tools next to the title, the canvas under it
+        step(ctx, 3, "Paint", midX, top);
+        int toolW = 4 * 20 + 26 + 20 + 26;
+        boolean toolsBelow = midX + 52 + toolW > rightX - 6;
+        int tx = toolsBelow ? midX : midX + 52;
+        int toolY = toolsBelow ? top + 14 : top - 4;
+        String[][] tools = {{"pencil", "Pencil"}, {"eraser", "Eraser"}, {"fill", "Fill"}, {"pick", "Pick a colour from the drawing"}};
+        for (int i = 0; i < tools.length; i++) {
+            Tool t = Tool.values()[i];
+            iconButton(ctx, tx, toolY, tools[i][0], tools[i][1], tool == t, mx, my, () -> tool = t);
+            tx += 20;
+        }
+        iconButton(ctx, tx, toolY, "mirror", "Mirror", mirror, mx, my, () -> mirror = !mirror);
+        tx += 26;
+        iconButton(ctx, tx, toolY, "undo", "Undo (Ctrl+Z)", false, mx, my, this::undoStep);
+        tx += 20;
+        iconButton(ctx, tx, toolY, "redo", "Redo (Ctrl+Y)", false, mx, my, this::redoStep);
+        tx += 26;
+        int canvasTop = toolsBelow ? top + 36 : top + 18;
+        int n = n();
+        int room = Math.min(bottom - canvasTop - (ownFrames() ? 60 : 0), midW);
+        cell = Math.max(4, room / n);
+        int size = cell * n;
+        canvasX = midX + Math.max(0, (midW - size) / 2);
+        canvasY = canvasTop;
         box(ctx, canvasX - 3, canvasY - 3, size + 6, size + 6, c.base);
-        for (int y = 0; y < 16 && !big; y++) {
-            for (int x = 0; x < 16; x++) {
-                int p = px[y * 16 + x];
+        int[] onionUnder = ownFrames() && onion && frameAt > 0 && !big ? frames.get(frameAt - 1) : null;
+        for (int y = 0; y < n && !big; y++) {
+            for (int x = 0; x < n; x++) {
+                int p = px[y * stride() + x];
                 int px0 = canvasX + x * cell;
                 int py0 = canvasY + y * cell;
                 if ((p >>> 24) < 255) {
-                    // checker under see-through pixels
                     int check = ((x + y) % 2 == 0) ? 0xFF2A2230 : 0xFF1C1622;
                     ctx.fill(px0, py0, px0 + cell, py0 + cell, check);
+                }
+                if (onionUnder != null && (onionUnder[y * 16 + x] >>> 24) != 0 && onionUnder[y * 16 + x] != p) {
+                    ctx.fill(px0, py0, px0 + cell, py0 + cell, 0x55000000 | (onionUnder[y * 16 + x] & 0xFFFFFF));
+                    if ((p >>> 24) == 0) {
+                        continue;
+                    }
                 }
                 if ((p >>> 24) != 0) {
                     ctx.fill(px0, py0, px0 + cell, py0 + cell, p);
@@ -657,133 +1106,469 @@ public class DrawScreen extends Screen {
             }
             ctx.drawText(textRenderer, textRenderer.trimToWidth(hint, size - 8), canvasX + 4, canvasY + size - 12, c.textDim, false);
         }
-        if (cell >= 8 && !big) {
-            for (int k = 1; k < 16; k++) {
-                ctx.fill(canvasX + k * cell, canvasY, canvasX + k * cell + 1, canvasY + size, 0x14FFFFFF);
-                ctx.fill(canvasX, canvasY + k * cell, canvasX + size, canvasY + k * cell + 1, 0x14FFFFFF);
+        if (cell >= (xhair() ? 5 : 8) && !big) {
+            for (int k = 1; k < n; k++) {
+                ctx.fill(canvasX + k * cell, canvasY, canvasX + k * cell + 1, canvasY + size, 0x10000000);
+                ctx.fill(canvasX, canvasY + k * cell, canvasX + size, canvasY + k * cell + 1, 0x10000000);
             }
         }
         if (mirror && !big) {
             ctx.fill(canvasX + size / 2, canvasY, canvasX + size / 2 + 1, canvasY + size, 0x88FFCF5A);
+            if (xhair()) {
+                ctx.fill(canvasX, canvasY + size / 2, canvasX + size, canvasY + size / 2 + 1, 0x88FFCF5A);
+            }
         }
         if (!big && in(mx, my, canvasX, canvasY, size, size)) {
             int hx = canvasX + (mx - canvasX) / cell * cell;
             int hy = canvasY + (my - canvasY) / cell * cell;
-            outline(ctx, hx - 1, hy - 1, cell + 2, cell + 2, c.gold);
+            outline(ctx, hx - 1, hy - 1, cell + 2, cell + 2, 0xFFFFFFFF);
+        }
+        if (ownFrames() && !big) {
+            frameStrip(ctx, canvasX, canvasY + size + 8, size, mx, my);
         }
 
-        // side: colour, preview, name, save
-        int sx = canvasX + size + 12;
-        int sw = x1 - 10 - sx;
-        int sy = top;
-        box(ctx, sx, sy, sw, 92, c.surface);
-        ctx.drawText(textRenderer, "COLOUR", sx + 8, sy + 7, c.textDim, false);
-        box(ctx, sx + 8, sy + 19, 18, 18, color);
-        ctx.drawText(textRenderer, String.format("#%06X", color & 0xFFFFFF), sx + 32, sy + 24, c.text, false);
-        int barW = sw - 16;
-        this.barX = sx + 8;
-        this.barW = barW;
-        int hueY = sy + 42;
-        for (int i = 0; i < barW; i++) {
-            ctx.fill(sx + 8 + i, hueY, sx + 9 + i, hueY + 6, 0xFF000000 | StylesTheme.hsv(i / (float) barW, 0.8F, 1.0F));
+        // 4: preview, name and save
+        step(ctx, 4, "Name it and save", rightX, top);
+        int sy = top + 16;
+        int saveBlock = xhair() ? 30 : 64;
+        boolean tight = !xhair() && bottom - sy - saveBlock - 6 < 70;
+        if (tight) {
+            saveBlock = 20; // name and SAVE in one row
         }
-        int hk = sx + 8 + Math.round(hue * (barW - 1));
-        ctx.fill(hk - 1, hueY - 2, hk + 1, hueY + 8, 0xFFFFFFFF);
-        int valY = hueY + 10;
-        for (int i = 0; i < barW; i++) {
-            ctx.fill(sx + 8 + i, valY, sx + 9 + i, valY + 6, 0xFF000000 | StylesTheme.hsv(hue, 0.85F, 0.08F + 0.92F * i / barW));
+        int prevH = Math.max(22, Math.min(rightW + 24, bottom - sy - saveBlock - 6));
+        box(ctx, rightX, sy, rightW, prevH, c.surface);
+        if (!tight) {
+            ctx.drawText(textRenderer, xhair() ? "IN THE GAME" : big ? "DRAWING" : "3D PREVIEW", rightX + 8, sy + 7, c.textDim, false);
         }
-        int vk = sx + 8 + Math.round(value * (barW - 1));
-        ctx.fill(vk - 1, valY - 2, vk + 1, valY + 8, 0xFFFFFFFF);
-        hits.add(new Hit(sx + 8, hueY - 3, barW, 10, () -> dragBar = 1));
-        hits.add(new Hit(sx + 8, valY - 3, barW, 10, () -> dragBar = 2));
-        int px0 = sx + 8;
-        int py0 = valY + 12;
-        List<Integer> used = used();
-        int sz = Math.max(8, Math.min(12, (barW - 11 * 3) / 12));
-        for (int i = 0; i < used.size(); i++) {
-            int col = used.get(i);
-            int bx = px0 + i * (sz + 3);
-            box(ctx, bx, py0, sz, sz, col);
-            hits.add(new Hit(bx, py0, sz, sz, () -> setColor(col)));
+        if (!xhair()) {
+            button(ctx, rightX + rightW - 50, sy + 4, 42, 14, big ? "SMALL" : "BIG", big, false, mx, my, () -> {
+                big = !big;
+                painting = false;
+                turning = false;
+            });
         }
-
-        int prevY = sy + 98;
-        String[] sides = sideNames();
-        if (sides.length > 0) {
-            prevY += sidePicker(ctx, sx, prevY, sw, sides, mx, my) + 6;
-        }
-        // on a small window only the header with BIG is left, so NAME and SAVE stay on screen
-        int prevH = Math.max(22, Math.min(sw + 20, bottom - prevY - 68));
-        box(ctx, sx, prevY, sw, prevH, c.surface);
-        ctx.drawText(textRenderer, big ? "DRAWING" : "3D PREVIEW", sx + 8, prevY + 7, c.textDim, false);
-        button(ctx, sx + sw - 50, prevY + 4, 42, 14, big ? "SMALL" : "BIG", big, false, mx, my, () -> {
-            big = !big;
-            painting = false;
-            turning = false;
-        });
-        if (prevH < 40) {
+        int toggles = crystal && prevH >= 80 ? 16 : 0;
+        if (xhair()) {
+            viewW = 0;
+            viewH = 0;
+            if (prevH >= 40) {
+                crosshairPreview(ctx, rightX + 4, sy + 18, rightW - 8, prevH - 22);
+            }
+        } else if (prevH < 40) {
             if (!big) {
                 viewW = 0;
                 viewH = 0;
             }
         } else if (big) {
-            // the flat drawing, while the 3D model is big
-            int pc = Math.max(1, Math.min(sw - 16, prevH - 24) / 16);
-            int pvx = sx + (sw - pc * 16) / 2;
+            int pc = Math.max(1, Math.min(rightW - 16, prevH - 24 - toggles) / 16);
+            int pvx = rightX + (rightW - pc * 16) / 2;
+            int[] shown = previewTex();
             for (int i = 0; i < 256; i++) {
-                if ((px[i] >>> 24) != 0) {
+                if ((shown[i] >>> 24) != 0) {
                     int x = pvx + i % 16 * pc;
-                    int y = prevY + 20 + i / 16 * pc;
-                    ctx.fill(x, y, x + pc, y + pc, px[i]);
+                    int y = sy + 20 + i / 16 * pc;
+                    ctx.fill(x, y, x + pc, y + pc, shown[i]);
                 }
             }
         } else {
-            viewX = sx + 4;
-            viewY = prevY + 18;
-            viewW = sw - 8;
-            viewH = prevH - 20;
+            viewX = rightX + 4;
+            viewY = sy + 18;
+            viewW = rightW - 8;
+            viewH = prevH - 20 - toggles;
             model(ctx, -1);
-            if (in(mx, my, viewX, viewY, viewW, viewH) && !turning) {
-                ctx.drawText(textRenderer, "Drag / scroll", sx + 8, prevY + prevH - 11, c.textDim, false);
-            }
+        }
+        if (toggles > 0) {
+            int ty = sy + prevH - 16;
+            int gw = textRenderer.getWidth("Glass") + 16;
+            button(ctx, rightX + 6, ty, gw, 12, "Glass", showGlass, false, mx, my, () -> showGlass = !showGlass);
+            button(ctx, rightX + 9 + gw, ty, textRenderer.getWidth("Spin") + 16, 12, "Spin", spin, false, mx, my, () -> spin = !spin);
         }
 
-        int ny = prevY + prevH + 6;
-        box(ctx, sx, ny, sw, 62, c.surface);
-        ctx.drawText(textRenderer, "NAME", sx + 8, ny + 7, c.textDim, false);
-        box(ctx, sx + 8, ny + 18, sw - 16, 16, c.base);
-        if (nameFocused) {
-            outline(ctx, sx + 8, ny + 18, sw - 16, 16, c.accent);
-        }
-        String shown = name.isEmpty() && !nameFocused ? "Name your drawing" : name
-                + (nameFocused && (System.currentTimeMillis() / 500) % 2 == 0 ? "_" : "");
-        ctx.drawText(textRenderer, shown, sx + 12, ny + 22, name.isEmpty() && !nameFocused ? c.textDim : c.text, false);
-        hits.add(new Hit(sx + 8, ny + 18, sw - 16, 16, () -> nameFocused = true));
-        int half = (sw - 20) / 2;
-        button(ctx, sx + 8, ny + 40, half, 16, "START OVER", false, false, mx, my, () -> {
-            remember();
-            for (int i = 0; i < faces.length; i++) {
-                faces[i] = faceBases[i].clone();
+        int ny = sy + prevH + 6;
+        if (xhair()) {
+            int hw = (rightW - 4) / 2;
+            button(ctx, rightX, ny, hw, 18, "START OVER", false, false, mx, my, () -> {
+                remember();
+                px = new int[XSTRIDE * XSTRIDE];
+            });
+            button(ctx, rightX + hw + 4, ny, hw, 18, "SAVE", false, true, mx, my, this::save);
+        } else {
+            int nameW = tight ? rightW - 50 : rightW;
+            box(ctx, rightX, ny, nameW, 16, c.base);
+            if (nameFocused) {
+                outline(ctx, rightX, ny, nameW, 16, c.accent);
             }
-            System.arraycopy(faceBases[face], 0, px, 0, 256);
-        });
-        button(ctx, sx + 12 + half, ny + 40, half, 16, "SAVE", false, true, mx, my, this::save);
-
-        int ly = ny + 68;
-        if (ly + 26 <= bottom) {
-            box(ctx, sx, ly, sw, 26, 0xFF1E0F16);
-            for (String line : wrap("Only for you. Drawings are never sent anywhere: presets, keys and exports leave them out.", sw - 12)) {
-                ctx.drawText(textRenderer, line, sx + 6, ly + 4, 0xFFFFC2CB, false);
-                ly += 10;
-                if (ly > ny + 68 + 16) {
-                    break;
-                }
+            String shown = name.isEmpty() && !nameFocused ? "Name your drawing" : name
+                    + (nameFocused && (System.currentTimeMillis() / 500) % 2 == 0 ? "_" : "");
+            ctx.drawText(textRenderer, textRenderer.trimToWidth(shown, nameW - 8), rightX + 5, ny + 4,
+                    name.isEmpty() && !nameFocused ? c.textDim : c.text, false);
+            hits.add(new Hit(rightX, ny, nameW, 16, () -> nameFocused = true));
+            if (tight) {
+                button(ctx, rightX + nameW + 4, ny, 46, 16, "SAVE", false, true, mx, my, this::save);
+            } else {
+                button(ctx, rightX, ny + 20, rightW, 20, "SAVE", false, true, mx, my, this::save);
+            }
+            // no room under SAVE: "Start over" is the preview's title then
+            String again = "Start over";
+            int ax = rightX;
+            int ay = tight ? sy + 7 : ny + 46;
+            boolean ah = in(mx, my, ax, ay - 1, textRenderer.getWidth(again), 10);
+            ctx.drawText(textRenderer, again, ax + (tight ? 8 : 0), ay, ah ? c.text : c.textDim, false);
+            hits.add(new Hit(ax, ay - 1, textRenderer.getWidth(again) + (tight ? 8 : 0), 11, this::startOver));
+            String only = "Only on this PC";
+            if (!tight && textRenderer.getWidth(again) + textRenderer.getWidth(only) + 10 <= rightW) {
+                ctx.drawText(textRenderer, only, rightX + rightW - textRenderer.getWidth(only), ny + 46, c.textDim, false);
             }
         }
         if (!message.isEmpty()) {
-            ctx.drawText(textRenderer, textRenderer.trimToWidth(message, x1 - x0 - 20), x0 + 10, y1 - 14, c.good, false);
+            ctx.drawText(textRenderer, textRenderer.trimToWidth(message, x1 - x0 - 20), x0 + 10, y1 - 12, c.good, false);
         }
+        if (!tooltipText.isEmpty()) {
+            int tw = textRenderer.getWidth(tooltipText) + 8;
+            int ttx = Math.min(mx + 8, width - tw - 2);
+            ctx.fill(ttx, my + 10, ttx + tw, my + 23, 0xF0101814);
+            ctx.drawText(textRenderer, tooltipText, ttx + 4, my + 13, c.text, false);
+        }
+    }
+
+    /** sky and grass with the crosshair at its real size and big, with its effects playing */
+    private void crosshairPreview(DrawContext ctx, int x, int y, int w, int h) {
+        int horizon = y + h * 3 / 5;
+        ctx.fillGradient(x, y, x + w, horizon, 0xFF6E9FE0, 0xFFA9C8F0);
+        ctx.fillGradient(x, horizon, x + w, y + h, 0xFF5E9A45, 0xFF3F6E2E);
+        int n = xres;
+        int[] g = new int[n * n];
+        for (int i = 0; i < n * n; i++) {
+            g[i] = px[(i / n) * XSTRIDE + i % n];
+        }
+        float unit = CrosshairFx.unitFor(n);
+        // big: as large as fits (ring included), at most 3 GUI pixels per vanilla pixel
+        float big = Math.max(unit, Math.min(3F * StylesCrosshair.SIZE / n, (h - 12) / (n + 8F)));
+        ctx.enableScissor(x, y, x + w, y + h);
+        CrosshairFx.render(ctx, g, n, x + w / 4F, y + h / 2F, unit, StylesUiConfig.crosshairOutline, true);
+        CrosshairFx.render(ctx, g, n, x + w * 5 / 8F, y + h / 2F, big, StylesUiConfig.crosshairOutline, true);
+        ctx.disableScissor();
+    }
+
+    // ---------------------------------------------------------------- animation
+
+    private boolean animOn() {
+        return isItem() && anim != 0;
+    }
+
+    private boolean ownFrames() {
+        return isItem() && anim == OWN;
+    }
+
+    private int frameCount() {
+        if (ownFrames()) {
+            return frames.size();
+        }
+        return switch (anim) {
+            case 3 -> 16;
+            case 4, 5 -> 8;
+            default -> 12;
+        };
+    }
+
+    /** frame f of the animation: drawn by you, or made from the drawing */
+    private int[] animFrame(int f) {
+        if (ownFrames()) {
+            return f == frameAt ? px : frames.get(f);
+        }
+        return makeFrame(px, anim, f, frameCount(), animColor, animStrength / 100F,
+                bladeOnly && current().tab() == Tab.SWORD);
+    }
+
+    /** what the previews show: the animation playing, or the drawing while you paint */
+    private int[] previewTex() {
+        if (!animOn() || painting || (ownFrames() && frames.size() < 2)) {
+            return px;
+        }
+        int n = frameCount();
+        int f = (int) ((System.currentTimeMillis() * animFps / 1000) % n);
+        return animFrame(f);
+    }
+
+    private static float noise(int x, int y, int f) {
+        int h = x * 374761393 + y * 668265263 + f * 1442695041;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        return ((h ^ (h >>> 16)) & 0xFFFF) / 65535F;
+    }
+
+    private static int mixRgb(int a, int b, float t) {
+        t = Math.max(0, Math.min(1, t));
+        int r = Math.round(((a >> 16) & 0xFF) * (1 - t) + ((b >> 16) & 0xFF) * t);
+        int g = Math.round(((a >> 8) & 0xFF) * (1 - t) + ((b >> 8) & 0xFF) * t);
+        int bl = Math.round((a & 0xFF) * (1 - t) + (b & 0xFF) * t);
+        return (a & 0xFF000000) | (r << 16) | (g << 8) | bl;
+    }
+
+    /**
+     * One frame made from a 16x16 drawing. Only drawn pixels change (the outline of the item stays), and with
+     * bladeOnly only the blade of a sword (everything up and right of the handle in the bottom left corner).
+     */
+    static int[] makeFrame(int[] src, int kind, int f, int n, int color, float strength, boolean bladeOnly) {
+        int[] out = src.clone();
+        float ph = f / (float) n;
+        for (int i = 0; i < 256; i++) {
+            int p = src[i];
+            if ((p >>> 24) == 0) {
+                continue;
+            }
+            int x = i % 16;
+            int y = i / 16;
+            int diag = x + (15 - y);
+            if (bladeOnly && diag <= 12) {
+                continue;
+            }
+            float bright = Math.max((p >> 16) & 0xFF, Math.max((p >> 8) & 0xFF, p & 0xFF)) / 255F;
+            out[i] = switch (kind) {
+                case 1 -> { // Shine: a light band runs up the blade
+                    float pos = -4 + ph * 34;
+                    yield mixRgb(p, color, Math.max(0, 1 - Math.abs(diag - pos) / 2.2F) * strength);
+                }
+                case 2 -> mixRgb(p, color, strength * 0.55F * (0.5F - 0.5F * (float) Math.cos(ph * Math.PI * 2)));
+                case 3 -> { // Rainbow: colours run along it, light stays light
+                    float h = ((x + y) / 30F + ph) % 1F;
+                    int rb = 0xFF000000 | StylesTheme.hsv(h, 0.7F, 0.15F + 0.85F * bright);
+                    yield mixRgb(p, rb, strength);
+                }
+                case 4 -> { // Fire: orange to yellow, flickering upwards
+                    float k = noise(x, y + f, f / 2);
+                    int fire = mixRgb(0xFFFF5A14, 0xFFFFDC50, k * 0.7F + bright * 0.3F);
+                    yield mixRgb(p, fire, strength * 0.85F);
+                }
+                case 5 -> { // Electric: darker, with sparks in the colour
+                    int dark = mixRgb(p, 0xFF283C78, 0.4F * strength);
+                    yield noise(x, y, f) < 0.11F ? mixRgb(dark, color == 0xFFFFFFFF ? 0xFF96E6FF : color, strength) : dark;
+                }
+                case 6 -> { // Sparkle: a few pixels twinkle
+                    float k = noise(x, y, f / 2);
+                    yield k < 0.06F ? mixRgb(p, color, strength) : k < 0.1F ? mixRgb(p, color, strength * 0.4F) : p;
+                }
+                case 7 -> { // Drip: the colour runs down
+                    float band = ((y - ph * 16 - x * 0.35F) % 7 + 7) % 7;
+                    yield mixRgb(p, color, band < 2 ? strength * (1 - band / 2) : 0);
+                }
+                case 8 -> mixRgb(p, color, strength * 0.45F * (0.5F + 0.5F * (float) Math.sin((diag / 10F - ph) * Math.PI * 2)));
+                default -> p;
+            };
+        }
+        return out;
+    }
+
+    private void setAnim(int i) {
+        if (i == anim) {
+            return;
+        }
+        if (anim == OWN && !frames.isEmpty()) {
+            frames.set(frameAt, px.clone());
+        }
+        anim = i;
+        if (i == OWN && frames.isEmpty()) {
+            frames.add(px.clone());
+            frameAt = 0;
+        }
+    }
+
+    private void selectFrame(int i) {
+        if (i == frameAt || i < 0 || i >= frames.size()) {
+            return;
+        }
+        frames.set(frameAt, px.clone());
+        frameAt = i;
+        System.arraycopy(frames.get(i), 0, px, 0, 256);
+        undo.clear();
+        redo.clear();
+    }
+
+    /** a new frame after this one: a copy of it, or the empty texture */
+    private void addFrame(boolean copy) {
+        if (frames.size() >= MAX_FRAMES) {
+            message = "At most " + MAX_FRAMES + " frames";
+            return;
+        }
+        int[] next = copy ? px.clone() : base.clone();
+        frames.set(frameAt, px.clone());
+        frames.add(frameAt + 1, next);
+        frameAt++;
+        System.arraycopy(next, 0, px, 0, 256);
+        undo.clear();
+        redo.clear();
+    }
+
+    private void deleteFrame() {
+        if (frames.size() <= 1) {
+            return;
+        }
+        frames.remove(frameAt);
+        frameAt = Math.min(frameAt, frames.size() - 1);
+        System.arraycopy(frames.get(frameAt), 0, px, 0, 256);
+        undo.clear();
+        redo.clear();
+    }
+
+    /** Own frames: a thumbnail per frame (click = paint it), then + / COPY / DELETE / ONION */
+    private void frameStrip(DrawContext ctx, int x, int y, int w, int mx, int my) {
+        StylesTheme c = StylesUiConfig.theme();
+        int n = frames.size();
+        int ps = Math.max(1, Math.min(2, (w - 4) / Math.max(1, n) / 18));
+        int th = 16 * ps + 4;
+        for (int i = 0; i < n; i++) {
+            int fx = x + i * (th + 3);
+            final int k = i;
+            box(ctx, fx, y, th, th, i == frameAt ? c.accent : c.surface2);
+            int[] g = i == frameAt ? px : frames.get(i);
+            for (int p = 0; p < 256; p++) {
+                if ((g[p] >>> 24) != 0) {
+                    int gx = fx + 2 + p % 16 * ps;
+                    int gy = y + 2 + p / 16 * ps;
+                    ctx.fill(gx, gy, gx + ps, gy + ps, g[p]);
+                }
+            }
+            hits.add(new Hit(fx, y, th, th, () -> selectFrame(k)));
+        }
+        int by = y + th + 4;
+        int bx = x;
+        String[] labels = {"+ NEW", "COPY", "DELETE", "ONION"};
+        for (int i = 0; i < labels.length; i++) {
+            int bw = textRenderer.getWidth(labels[i]) + 12;
+            final int k = i;
+            button(ctx, bx, by, bw, 14, labels[i], i == 3 && onion, false, mx, my, () -> {
+                switch (k) {
+                    case 0 -> addFrame(false);
+                    case 1 -> addFrame(true);
+                    case 2 -> deleteFrame();
+                    default -> onion = !onion;
+                }
+            });
+            bx += bw + 4;
+        }
+        String info = "Frame " + (frameAt + 1) + " / " + n;
+        if (bx + textRenderer.getWidth(info) + 4 <= x + w) {
+            ctx.drawText(textRenderer, info, bx + 4, by + 3, c.textDim, false);
+        }
+    }
+
+    /** ANIMATION: the kinds as chips, then speed, strength, colour and Blade only; returns the height */
+    private int animBox(DrawContext ctx, int x, int y, int w, int mx, int my) {
+        StylesTheme c = StylesUiConfig.theme();
+        int cx = x + 8;
+        int rows = 1;
+        for (String a : ANIMS) {
+            int cw = textRenderer.getWidth(a) + 10;
+            if (cx + cw > x + w - 8) {
+                rows++;
+                cx = x + 8;
+            }
+            cx += cw + 3;
+        }
+        boolean made = anim != 0 && anim != OWN;
+        int h = 20 + rows * 17 + (anim == 0 ? 0 : 17) + (made ? 34 : 0) + 2;
+        box(ctx, x, y, w, h, c.surface);
+        ctx.drawText(textRenderer, "ANIMATION", x + 8, y + 7, c.textDim, false);
+        cx = x + 8;
+        int cy = y + 18;
+        for (int i = 0; i < ANIMS.length; i++) {
+            int cw = textRenderer.getWidth(ANIMS[i]) + 10;
+            if (cx + cw > x + w - 8) {
+                cx = x + 8;
+                cy += 17;
+            }
+            final int k = i;
+            button(ctx, cx, cy, cw, 14, ANIMS[i], anim == i, false, mx, my, () -> setAnim(k));
+            cx += cw + 3;
+        }
+        cy += 17;
+        if (anim == 0) {
+            return h;
+        }
+        // speed
+        ctx.drawText(textRenderer, "Speed " + animFps + " fps", x + 8, cy + 3, c.text, false);
+        button(ctx, x + w - 44, cy, 16, 14, "-", false, false, mx, my, () -> animFps = Math.max(2, animFps - 2));
+        button(ctx, x + w - 24, cy, 16, 14, "+", false, false, mx, my, () -> animFps = Math.min(20, animFps + 2));
+        cy += 17;
+        if (!made) {
+            return h;
+        }
+        ctx.drawText(textRenderer, "Strength " + animStrength + "%", x + 8, cy + 3, c.text, false);
+        button(ctx, x + w - 44, cy, 16, 14, "-", false, false, mx, my, () -> animStrength = Math.max(10, animStrength - 15));
+        button(ctx, x + w - 24, cy, 16, 14, "+", false, false, mx, my, () -> animStrength = Math.min(100, animStrength + 15));
+        cy += 17;
+        int sz = 12;
+        for (int i = 0; i < ANIM_COLORS.length; i++) {
+            int col = ANIM_COLORS[i];
+            int bx = x + 8 + i * (sz + 4);
+            box(ctx, bx, cy + 1, sz, sz, col);
+            if (col == animColor) {
+                outline(ctx, bx - 1, cy, sz + 2, sz + 2, c.gold);
+            }
+            hits.add(new Hit(bx, cy + 1, sz, sz, () -> animColor = col));
+        }
+        // the pen colour as animation colour
+        int bx = x + 8 + ANIM_COLORS.length * (sz + 4);
+        box(ctx, bx, cy + 1, sz, sz, color);
+        ctx.drawText(textRenderer, "pen", bx + sz + 3, cy + 3, c.textDim, false);
+        hits.add(new Hit(bx, cy + 1, sz, sz, () -> animColor = color));
+        if (current().tab() == Tab.SWORD) {
+            int bw = textRenderer.getWidth("Blade only") + 10;
+            button(ctx, x + w - 8 - bw, cy, bw, 14, "Blade only", bladeOnly, false, mx, my, () -> bladeOnly = !bladeOnly);
+        }
+        return h;
+    }
+
+    private static final String[][] FX = {
+            {"Cooldown ring", "Ring"}, {"Red on players", "Red"}, {"Hit marker", "Hit X"}, {"Glow", "Glow"},
+            {"Rainbow", "Rainbow"}, {"Spin on crit", "Spin"}, {"Breathe", "Breathe"}, {"Opens moving", "Spread"}};
+
+    private static boolean fxOn(int i) {
+        return switch (i) {
+            case 0 -> StylesUiConfig.xfxRing;
+            case 1 -> StylesUiConfig.xfxRed;
+            case 2 -> StylesUiConfig.xfxHit;
+            case 3 -> StylesUiConfig.xfxGlow;
+            case 4 -> StylesUiConfig.xfxRainbow;
+            case 5 -> StylesUiConfig.xfxSpin;
+            case 6 -> StylesUiConfig.xfxBreathe;
+            default -> StylesUiConfig.xfxSpread;
+        };
+    }
+
+    private static void fxToggle(int i) {
+        switch (i) {
+            case 0 -> StylesUiConfig.xfxRing = !StylesUiConfig.xfxRing;
+            case 1 -> StylesUiConfig.xfxRed = !StylesUiConfig.xfxRed;
+            case 2 -> StylesUiConfig.xfxHit = !StylesUiConfig.xfxHit;
+            case 3 -> StylesUiConfig.xfxGlow = !StylesUiConfig.xfxGlow;
+            case 4 -> StylesUiConfig.xfxRainbow = !StylesUiConfig.xfxRainbow;
+            case 5 -> StylesUiConfig.xfxSpin = !StylesUiConfig.xfxSpin;
+            case 6 -> StylesUiConfig.xfxBreathe = !StylesUiConfig.xfxBreathe;
+            default -> StylesUiConfig.xfxSpread = !StylesUiConfig.xfxSpread;
+        }
+        StylesUiConfig.save();
+    }
+
+    /** EFFECTS: 8 switches in two columns, they apply right away; returns the height */
+    private int effectsBox(DrawContext ctx, int x, int y, int w, int mx, int my) {
+        StylesTheme c = StylesUiConfig.theme();
+        int h = 20 + 4 * 17;
+        box(ctx, x, y, w, h, c.surface);
+        ctx.drawText(textRenderer, "EFFECTS", x + 8, y + 7, c.textDim, false);
+        String note = "apply right away";
+        ctx.drawText(textRenderer, note, x + w - 8 - textRenderer.getWidth(note), y + 7, c.textDim, false);
+        int cw = (w - 19) / 2;
+        boolean longNames = true;
+        for (String[] f : FX) {
+            longNames &= textRenderer.getWidth(f[0]) + 8 <= cw;
+        }
+        for (int i = 0; i < FX.length; i++) {
+            final int k = i;
+            int bx = x + 8 + (i % 2) * (cw + 3);
+            int by = y + 19 + (i / 2) * 17;
+            button(ctx, bx, by, cw, 14, FX[i][longNames ? 0 : 1], fxOn(i), false, mx, my, () -> fxToggle(k));
+        }
+        return h;
     }
 
     private List<String> wrap(String text, int w) {
@@ -825,13 +1610,13 @@ public class DrawScreen extends Screen {
             turning = true;
             return true;
         }
-        if (!big && in(mx, my, canvasX, canvasY, cell * 16, cell * 16)) {
+        if (!big && in(mx, my, canvasX, canvasY, cell * n(), cell * n())) {
             nameFocused = false;
             if (click.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
                 int x = (int) ((mx - canvasX) / cell);
                 int y = (int) ((my - canvasY) / cell);
-                if ((px[y * 16 + x] >>> 24) != 0) {
-                    setColor(px[y * 16 + x]);
+                if ((px[y * stride() + x] >>> 24) != 0) {
+                    setColor(px[y * stride() + x]);
                 }
                 return true;
             }
@@ -845,7 +1630,7 @@ public class DrawScreen extends Screen {
                 nameFocused = false;
                 h.action().run();
                 if (dragBar != 0) {
-                    dragBars(mx);
+                    dragBars(mx, my);
                 }
                 return true;
             }
@@ -854,14 +1639,14 @@ public class DrawScreen extends Screen {
         return super.mouseClicked(click, doubled);
     }
 
-    private void dragBars(double mx) {
-        float t = (float) Math.max(0, Math.min(1, (mx - barX) / Math.max(1, barW - 1)));
-        if (dragBar == 1) {
-            hue = t;
+    private void dragBars(double mx, double my) {
+        if (dragBar == 3) {
+            saturation = (float) Math.max(0, Math.min(1, (mx - squareX) / Math.max(1, squareW - 1)));
+            value = (float) Math.max(0, Math.min(1, 1 - (my - squareY) / Math.max(1, squareH - 1)));
         } else {
-            value = t;
+            hue = (float) Math.max(0, Math.min(1, (mx - barX) / Math.max(1, barW - 1)));
         }
-        colorFromBars();
+        colourFromSquare();
     }
 
     @Override
@@ -882,7 +1667,7 @@ public class DrawScreen extends Screen {
             return true;
         }
         if (dragBar != 0) {
-            dragBars(click.x());
+            dragBars(click.x(), click.y());
             return true;
         }
         return super.mouseDragged(click, offsetX, offsetY);
@@ -910,7 +1695,7 @@ public class DrawScreen extends Screen {
     private void model(DrawContext ctx, int hover) {
         Tab t = current().tab();
         if (isItem()) {
-            preview3d.render(ctx, viewX, viewY, viewW, viewH, new int[][]{px}, new int[]{0}, true, hover);
+            preview3d.render(ctx, viewX, viewY, viewW, viewH, new int[][]{previewTex()}, new int[]{0}, true, hover);
             return;
         }
         int[][] tex = new int[6][];
@@ -928,7 +1713,8 @@ public class DrawScreen extends Screen {
                 ids[i] = face;
             }
         }
-        preview3d.render(ctx, viewX, viewY, viewW, viewH, tex, ids, false, hover);
+        int[][] glass = t == Tab.CRYSTAL && showGlass ? glassFaces() : null;
+        preview3d.render(ctx, viewX, viewY, viewW, viewH, tex, ids, false, glass, spin, hover);
     }
 
     /** "SIDE YOU PAINT" with a chip per side (crystal: All first); returns its height. */
@@ -992,7 +1778,24 @@ public class DrawScreen extends Screen {
             full = null;
             load();
         }
-        big = bigView;
+        big = bigView && !xhair();
+        if (xhair()) {
+            int keep = color;
+            tool = Tool.PENCIL;
+            mirror = true;
+            color = 0xFFFF50C8;
+            set(3, 3);
+            set(4, 4);
+            color = 0xFF5AD7FF;
+            set(7, 7);
+            color = keep;
+            if (bigView) {
+                save();
+                BaulooStylesClient.LOGGER.info("[SkyTest] crosshair saved: mode {} colors {}", StylesUiConfig.crosshairMode,
+                        StylesUiConfig.crosshairPixelColors.length());
+            }
+            return;
+        }
         if (bigView && current().tab() == Tab.ANCHOR) {
             int keep = color;
             color = 0xFFB45AFF;

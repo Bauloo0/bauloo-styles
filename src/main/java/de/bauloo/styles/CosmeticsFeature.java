@@ -34,14 +34,29 @@ public class CosmeticsFeature extends FeatureRenderer<PlayerEntityRenderState, P
         if (mc.player == null || state.id != mc.player.getId() || state.invisible) {
             return;
         }
+        // how fast you walk (0..1); the last two render arguments are the head turn, not the walk: using them
+        // made the Santa hat fly apart when you turned your head (bauloo, 2026-12-03)
+        limbNow = Math.max(0F, Math.min(1F, state.limbSwingAmplitude));
+        bodyYawNow = state.bodyYaw;
         try {
             String head = Cosmetics.current(Cosmetics.Slot.HEAD);
             if (!"none".equals(head)) {
                 head(matrices, queue, light, state, head);
             }
+            String back = Cosmetics.current(Cosmetics.Slot.BACK);
+            if (!"none".equals(back)) {
+                back(matrices, queue, light, state, back);
+            }
             String aura = Cosmetics.current(Cosmetics.Slot.AURA);
             if (!"none".equals(aura)) {
-                aura(matrices, queue, state, aura);
+                matrices.push();
+                standUp(matrices, 24);
+                if (!OutlinePreview.hideName) {
+                    // in the world it keeps its own direction when you turn around
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(state.bodyYaw));
+                }
+                Auras.draw(matrices, queue, light, state.age, aura);
+                matrices.pop();
             }
         } catch (RuntimeException e) {
             // a cosmetic must never break the player rendering
@@ -112,40 +127,6 @@ public class CosmeticsFeature extends FeatureRenderer<PlayerEntityRenderState, P
                     box(entry, vc, x - 0.7F, -10.3F, -0.55F, x + 0.7F, -8.8F, -0.45F, 0xFFFF9EC4, light);
                 }
             });
-            case "pumpkin_head" -> {
-                float r = 4.7F;
-                queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(Cosmetics.WHITE), (entry, vc) -> {
-                    int orange = 0xFFF07A16;
-                    int ridge = 0xFFC9600F;
-                    box(entry, vc, -r, -9.2F, -r, r, 0.4F, r, orange, light);
-                    for (float x : new float[]{-2.4F, 2.4F}) {
-                        box(entry, vc, x - 0.35F, -9.15F, -r - 0.05F, x + 0.35F, 0.35F, -r + 0.2F, ridge, light);
-                        box(entry, vc, x - 0.35F, -9.15F, r - 0.2F, x + 0.35F, 0.35F, r + 0.05F, ridge, light);
-                        box(entry, vc, -r - 0.05F, -9.15F, x - 0.35F, -r + 0.2F, 0.35F, x + 0.35F, ridge, light);
-                        box(entry, vc, r - 0.2F, -9.15F, x - 0.35F, r + 0.05F, 0.35F, x + 0.35F, ridge, light);
-                    }
-                    box(entry, vc, -0.7F, -11.0F, -0.7F, 0.7F, -9.2F, 0.7F, 0xFF5F8A32, light);
-                    // the carved face on the front: dark holes
-                    pumpkinFace(entry, vc, -r - 0.08F, -r + 0.02F, 0.0F, 0xFF2A0E00, light);
-                });
-                // candle light inside the holes, flickering
-                float flick = 0.82F + 0.18F * (float) Math.sin(state.age * 0.31F) * (float) Math.sin(state.age * 0.77F);
-                int glowColor = (Math.round(flick * 255) << 24) | 0xFFC84A;
-                queue.submitCustom(matrices, RenderLayers.entityTranslucentEmissive(Cosmetics.WHITE), (entry, vc) ->
-                        pumpkinFace(entry, vc, -r - 0.11F, -r - 0.07F, 0.25F, glowColor, FULL_BRIGHT));
-            }
-            case "witch_hat" -> queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(Cosmetics.WHITE), (entry, vc) -> {
-                int hat = 0xFF2A1438;
-                box(entry, vc, -6.8F, -8.7F, -6.8F, 6.8F, -8.1F, 6.8F, 0xFF3A1C4C, light);
-                // the cone in steps, its tip bending to the side
-                float[][] cone = {{-8.7F, -10.8F, 3.9F, 0}, {-10.8F, -12.6F, 3.0F, 0.3F}, {-12.6F, -14.2F, 2.2F, 0.9F},
-                        {-14.2F, -15.5F, 1.5F, 1.7F}, {-15.5F, -16.4F, 0.9F, 2.6F}, {-16.4F, -17.0F, 0.5F, 3.4F}};
-                for (float[] c : cone) {
-                    box(entry, vc, c[3] - c[2], c[1], -c[2], c[3] + c[2], c[0], c[2], hat, light);
-                }
-                box(entry, vc, -4.05F, -10.0F, -4.05F, 4.05F, -8.8F, 4.05F, 0xFF8CFF46, light);
-                box(entry, vc, -0.8F, -9.9F, -4.25F, 0.8F, -8.9F, -4.0F, 0xFFFFD25A, light);
-            });
             case "tophat" -> queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(Cosmetics.WHITE), (entry, vc) -> {
                 int black = 0xFF18161E;
                 int band = 0xFF000000 | Cosmetics.color();
@@ -153,28 +134,44 @@ public class CosmeticsFeature extends FeatureRenderer<PlayerEntityRenderState, P
                 box(entry, vc, -3.6F, -15.2F, -3.6F, 3.6F, -8.7F, 3.6F, black, light);
                 box(entry, vc, -3.75F, -10.2F, -3.75F, 3.75F, -8.9F, 3.75F, band, light);
             });
-            default -> {
+            case "void_crown" -> {
+                standUp(matrices, 0);
+                matrices.translate(0, (float) Math.sin(state.age * 0.08F) * 0.35F * PX, 0);
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotation(state.age * 0.025F));
+                model(matrices, queue, light, key, "main", 0xFFFFFFFF, 0.85F + 0.15F * (float) Math.sin(state.age * 0.1F));
             }
+            case "demon_horns", "blood_crown", "thunder_crown", "shadow_flame", "rune_circle" -> {
+                standUp(matrices, 0);
+                Heads.draw(matrices, queue, light, key, state.age);
+            }
+            case "storm_cloud", "kitsune_mask", "moon_kabuto" -> {
+                standUp(matrices, 24);
+                Scenes.draw(matrices, queue, light, key, state.age);
+            }
+            // hats made in Blockbench (assets/bauloo_styles/cosmetics/heads/<key>.bbmodel)
+            default -> BbModels.draw(matrices, queue, light, key);
         }
         matrices.pop();
     }
 
-    /** Eyes, nose and a toothy mouth on the front of the pumpkin head, between z0 and z1; shrink makes them smaller. */
-    private static void pumpkinFace(MatrixStack.Entry e, VertexConsumer vc, float z0, float z1, float shrink, int color, int light) {
-        float s = shrink;
-        for (int side = -1; side <= 1; side += 2) {
-            float cx = side * 2.3F;
-            box(e, vc, cx - 1.1F + s, -5.6F + s, z0, cx + 1.1F - s, -4.6F - s, z1, color, light);
-            box(e, vc, cx - 0.5F + s * 0.5F, -6.4F + s, z0, cx + 0.5F - s * 0.5F, -5.6F, z1, color, light);
+    /** how fast the player walks right now (0 = standing), for hats that react to moving */
+    private float limbNow;
+    /** the body turn of the player being drawn, for flat things that must face a menu preview */
+    private static float bodyYawNow;
+
+    /**
+     * Turns the matrix so that its x-y plane faces whoever looks: in the world the camera (like particles do),
+     * in a menu preview the screen. Takes out every rotation the player model added first.
+     */
+    private static void faceViewer(MatrixStack matrices) {
+        if (OutlinePreview.hideName) {
+            // menu preview: only the body turn is taken back, then the x-y plane faces the screen
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180F - bodyYawNow));
+            return;
         }
-        box(e, vc, -0.5F + s * 0.5F, -4.2F + s, z0, 0.5F - s * 0.5F, -3.5F, z1, color, light);
-        box(e, vc, -3.3F + s, -2.7F + s, z0, 3.3F - s, -1.6F - s, z1, color, light);
-        for (float x : new float[]{-2.2F, 0.0F, 2.2F}) {
-            box(e, vc, x - 0.4F + s * 0.4F, -3.2F + s, z0, x + 0.4F - s * 0.4F, -2.7F, z1, color, light);
-        }
-        for (float x : new float[]{-1.1F, 1.1F}) {
-            box(e, vc, x - 0.4F + s * 0.4F, -1.6F, z0, x + 0.4F - s * 0.4F, -1.1F - s, z1, color, light);
-        }
+        org.joml.Quaternionf current = matrices.peek().getPositionMatrix().getNormalizedRotation(new org.joml.Quaternionf());
+        matrices.multiply(current.invert());
+        matrices.multiply(MinecraftClient.getInstance().gameRenderer.getCamera().getRotation());
     }
 
     /** A box between two corners given in skin pixels, white texture tinted by color. */
@@ -216,94 +213,97 @@ public class CosmeticsFeature extends FeatureRenderer<PlayerEntityRenderState, P
         }
     }
 
-    // ------------------------------------------------------------------ aura
+    // ------------------------------------------------------------------ 3D models (VoxModels)
 
-    private void aura(MatrixStack matrices, OrderedRenderCommandQueue queue, PlayerEntityRenderState state, String key) {
-        int rgb = Cosmetics.color();
-        RenderLayer glow = RenderLayers.entityTranslucentEmissive(Cosmetics.WHITE);
+    /** from the player model's space (y down, looking at -z) to the model's (y up, looking at +z); y = where its 0 is */
+    private static void standUp(MatrixStack matrices, float y) {
+        matrices.translate(0, y * PX, 0);
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(180));
+    }
+
+    /** One part of a voxel model: the lit quads, the glowing ones and its light spots. */
+    static void model(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, String name, String part,
+                              int color, float shine) {
+        VoxModels.Model m = VoxModels.get(name);
+        VoxModels.Part p = m == null ? null : m.part(part);
+        if (p == null) {
+            return;
+        }
+        if (p.solid().length > 0) {
+            queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(m.texture()), (e, vc) ->
+                    VoxModels.quads(e, vc, p.solid(), PX, color, light));
+        }
+        if (p.glow().length > 0) {
+            // not the emissive layer: that one writes no depth, so the solid part could paint over it
+            queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(m.texture()), (e, vc) ->
+                    VoxModels.glow(e, vc, p.glow(), PX, color));
+        }
+        for (float[] s : p.spots()) {
+            spot(matrices, queue, s[0], s[1], s[2], s[3] / 2, VoxModels.spotColor(s, shine));
+        }
+    }
+
+    /** a soft light spot that always faces the viewer */
+    static void spot(MatrixStack matrices, OrderedRenderCommandQueue queue, float x, float y, float z, float half, int color) {
+        matrices.push();
+        matrices.translate(x * PX, y * PX, z * PX);
+        faceViewer(matrices);
+        // after everything solid, or that would paint over the light
+        queue.getBatchingQueue(1).submitCustom(matrices, RenderLayers.dragonRays(), (e, vc) ->
+                VoxModels.spot(e, vc, half * PX, color));
+        matrices.pop();
+    }
+
+    private static final int BLADES = 10;
+
+    /** Something on your back; it sits a little further out over a cape or a chestplate. */
+    private void back(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, PlayerEntityRenderState state, String key) {
+        boolean elytra = state.equippedChestStack.isOf(net.minecraft.item.Items.ELYTRA);
+        boolean cape = state.capeVisible && state.skinTextures != null && state.skinTextures.cape() != null;
+        if (elytra && "dragon_wings".equals(key)) {
+            return; // the elytra are your wings then
+        }
+        float out = elytra ? 2.2F : state.equippedChestStack.isEmpty() ? (cape ? 1.2F : 0) : cape ? 2.2F : 1.1F;
         float age = state.age;
+        matrices.push();
+        getContextModel().body.applyTransform(matrices);
+        standUp(matrices, 24);
         switch (key) {
-            case "orbit" -> queue.submitCustom(matrices, glow, (entry, vc) -> {
-                for (int i = 0; i < 3; i++) {
-                    double a = age * 0.09 + i * Math.PI * 2 / 3;
-                    float x = (float) Math.cos(a) * 11;
-                    float z = (float) Math.sin(a) * 11;
-                    float y = 11 + (float) Math.sin(age * 0.07 + i * 2) * 3;
-                    box(entry, vc, x - 0.8F, y - 0.8F, z - 0.8F, x + 0.8F, y + 0.8F, z + 0.8F, 0xFF000000 | rgb, FULL_BRIGHT);
-                    box(entry, vc, x - 1.6F, y - 1.6F, z - 1.6F, x + 1.6F, y + 1.6F, z + 1.6F, 0x40000000 | rgb, FULL_BRIGHT);
-                }
-            });
-            case "ring" -> queue.submitCustom(matrices, glow, (entry, vc) -> {
-                float pulse = (float) (0.6 + 0.4 * Math.sin(age * 0.1));
-                ring(entry, vc, 9.0F * PX, 10.0F * PX, 23.8F * PX, (Math.round(pulse * 230) << 24) | rgb, FULL_BRIGHT);
-                float k = (age % 40) / 40.0F;
-                float r = 6 + k * 10;
-                ring(entry, vc, r * PX, (r + 0.6F) * PX, 23.7F * PX, (Math.round((1 - k) * 160) << 24) | rgb, FULL_BRIGHT);
-            });
-            case "sparkles" -> queue.submitCustom(matrices, glow, (entry, vc) -> {
-                for (int i = 0; i < 16; i++) {
-                    float seed = i * 12.9898F;
-                    float phase = (float) ((age * 0.012 + (Math.sin(seed) * 0.5 + 0.5)) % 1.0);
-                    double a = seed * 7.13;
-                    float rad = 7 + (float) (Math.sin(seed * 3.1) * 0.5 + 0.5) * 6;
-                    float x = (float) Math.cos(a) * rad;
-                    float z = (float) Math.sin(a) * rad;
-                    float y = 24 - phase * 30;
-                    float s = 0.5F * (1 - phase) + 0.2F;
-                    int alpha = Math.round(255 * (float) Math.sin(phase * Math.PI));
-                    box(entry, vc, x - s, y - s, z - s, x + s, y + s, z + s, (alpha << 24) | rgb, FULL_BRIGHT);
-                }
-            });
-            case "bats" -> {
-                // three bats circling the head, flapping
-                for (int i = 0; i < 3; i++) {
-                    double a = age * 0.06 + i * Math.PI * 2 / 3;
-                    float x = (float) Math.cos(a) * 12;
-                    float z = (float) Math.sin(a) * 12;
-                    float y = -3 + (float) Math.sin(age * 0.09 + i * 2) * 2.5F;
-                    float tip = (float) Math.sin(age * 0.9 + i * 1.3) * 1.4F;
+            case "dragon_wings" -> {
+                // a calm, steady beat; a little wider while you run
+                float flap = (float) Math.sin(age * 0.11F) * 0.2F - 0.12F * limbNow;
+                for (int side = 1; side >= -1; side -= 2) {
                     matrices.push();
-                    matrices.translate(x * PX, y * PX, z * PX);
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -a));
-                    queue.submitCustom(matrices, RenderLayers.entityCutoutNoCull(Cosmetics.WHITE), (entry, vc) -> {
-                        int body = 0xFF1A0C1F;
-                        box(entry, vc, -0.6F, -0.6F, -0.9F, 0.6F, 0.6F, 0.9F, body, FULL_BRIGHT);
-                        for (int side = -1; side <= 1; side += 2) {
-                            float in0 = side * 0.6F;
-                            float in1 = side * 2.4F;
-                            float out1 = side * 4.2F;
-                            box(entry, vc, Math.min(in0, in1), -0.2F + tip * 0.4F, -0.7F, Math.max(in0, in1), 0.15F + tip * 0.4F, 0.7F,
-                                    body, FULL_BRIGHT);
-                            box(entry, vc, Math.min(in1, out1), -0.2F + tip, -0.5F, Math.max(in1, out1), 0.15F + tip, 0.5F,
-                                    body, FULL_BRIGHT);
-                        }
-                    });
-                    queue.submitCustom(matrices, glow, (entry, vc) -> {
-                        box(entry, vc, -0.45F, -0.35F, -0.98F, -0.15F, -0.05F, -0.9F, 0xFFFF3B3B, FULL_BRIGHT);
-                        box(entry, vc, 0.15F, -0.35F, -0.98F, 0.45F, -0.05F, -0.9F, 0xFFFF3B3B, FULL_BRIGHT);
-                    });
+                    matrices.translate(side * 1.1F * PX, 20 * PX, (-2.5F - out) * PX);
+                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation(side * (0.42F + flap)));
+                    matrices.multiply(RotationAxis.POSITIVE_Z.rotation(side * (0.06F + flap * 0.25F)));
+                    matrices.scale(side * 0.74F, 0.74F, 0.74F);
+                    model(matrices, queue, light, key, "wing", 0xFFFFFFFF, 1);
                     matrices.pop();
                 }
             }
-            case "souls" -> queue.submitCustom(matrices, glow, (entry, vc) -> {
-                // pale wisps spiralling up around the player and fading out
-                for (int i = 0; i < 10; i++) {
-                    float seed = i * 12.9898F;
-                    float phase = (float) ((age * 0.008 + (Math.sin(seed) * 0.5 + 0.5)) % 1.0);
-                    double a = seed * 7.13 + phase * Math.PI * 1.5;
-                    float rad = 9 - phase * 3;
-                    float x = (float) Math.cos(a) * rad;
-                    float z = (float) Math.sin(a) * rad;
-                    float y = 22 - phase * 34;
-                    float s = 0.7F * (1 - phase) + 0.25F;
-                    int alpha = Math.round(230 * (float) Math.sin(phase * Math.PI));
-                    box(entry, vc, x - s, y - s, z - s, x + s, y + s, z + s, (alpha << 24) | 0xD8FFFF, FULL_BRIGHT);
-                    box(entry, vc, x - s * 2.2F, y - s * 2.2F, z - s * 2.2F, x + s * 2.2F, y + s * 2.2F, z + s * 2.2F,
-                            (Math.round(alpha * 0.25F) << 24) | 0x7FF5FF, FULL_BRIGHT);
+            case "blade_halo" -> {
+                int rgb = Cosmetics.color();
+                int tint = 0xFF000000 | StylesTheme.mix(0xFF000000 | rgb, 0xFFFFFFFF, 0.15F);
+                matrices.translate(0, 22 * PX, (-5 - out) * PX);
+                matrices.scale(0.8F, 0.8F, 0.8F);
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotation(age * 0.022F));
+                model(matrices, queue, light, key, "ring", tint, 1);
+                for (int i = 0; i < BLADES; i++) {
+                    matrices.push();
+                    matrices.multiply(RotationAxis.POSITIVE_Z.rotation((i + 0.5F) / BLADES * (float) Math.PI * 2));
+                    matrices.translate(0, (8.2F + (float) Math.sin(age * 0.07F + i * 2) * 0.6F) * PX, 0);
+                    model(matrices, queue, light, key, "edge", tint, 1);
+                    model(matrices, queue, light, key, "core", 0xFFFFFFFF, 1);
+                    spot(matrices, queue, 0, 8, 0, 7, 0x48000000 | rgb);
+                    matrices.pop();
                 }
-            });
+            }
             default -> {
+                matrices.translate(0, 0, -out * PX);
+                Backs.draw(matrices, queue, light, key, age, limbNow);
             }
         }
+        matrices.pop();
     }
 }

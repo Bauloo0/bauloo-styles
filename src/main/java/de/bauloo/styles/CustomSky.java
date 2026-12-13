@@ -306,27 +306,36 @@ public final class CustomSky {
             if (b <= 1.0E-4F || (layer.blend() == Blend.REPLACE && b < 0.1F)) {
                 continue;
             }
+            // while the sky changes (a new sky style loads) the pictures can lag behind the layers for a moment
+            SkyTexture texture = i < TEXTURES.size() ? TEXTURES.get(i) : null;
+            if (texture == null || texture.view == null) {
+                continue;
+            }
             Matrix4fStack mv = RenderSystem.getModelViewStack();
             mv.pushMatrix();
-            mv.mul(matrices.peek().getPositionMatrix());
-            mv.rotateY((float) Math.toRadians(-90.0));
-            if (layer.rotate()) {
-                mv.rotate(sunAngle * layer.speed(), layer.axis());
+            // always pop again: a matrix left on this stack moves everything drawn after the sky -
+            // that turned held items around and showed the wrong item in the hand (player report 2026-12-03)
+            try {
+                mv.mul(matrices.peek().getPositionMatrix());
+                mv.rotateY((float) Math.toRadians(-90.0));
+                if (layer.rotate()) {
+                    mv.rotate(sunAngle * layer.speed(), layer.axis());
+                }
+                GpuBufferSlice transforms = RenderSystem.getDynamicUniforms()
+                        .write(mv, modulator(layer.blend(), b), new Vector3f(), new Matrix4f());
+                try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
+                        .createRenderPass(() -> "Bauloo custom sky", color, OptionalInt.empty(), depth, OptionalDouble.empty())) {
+                    pass.setPipeline(pipeline(layer.blend()));
+                    RenderSystem.bindDefaultUniforms(pass);
+                    pass.setUniform("DynamicTransforms", transforms);
+                    pass.bindTexture("Sampler0", texture.view, texture.sampler);
+                    pass.setVertexBuffer(0, vertices);
+                    pass.setIndexBuffer(indices, quads.getIndexType());
+                    pass.drawIndexed(0, 0, 36, 1);
+                }
+            } finally {
+                mv.popMatrix();
             }
-            GpuBufferSlice transforms = RenderSystem.getDynamicUniforms()
-                    .write(mv, modulator(layer.blend(), b), new Vector3f(), new Matrix4f());
-            SkyTexture texture = TEXTURES.get(i);
-            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
-                    .createRenderPass(() -> "Bauloo custom sky", color, OptionalInt.empty(), depth, OptionalDouble.empty())) {
-                pass.setPipeline(pipeline(layer.blend()));
-                RenderSystem.bindDefaultUniforms(pass);
-                pass.setUniform("DynamicTransforms", transforms);
-                pass.bindTexture("Sampler0", texture.view, texture.sampler);
-                pass.setVertexBuffer(0, vertices);
-                pass.setIndexBuffer(indices, quads.getIndexType());
-                pass.drawIndexed(0, 0, 36, 1);
-            }
-            mv.popMatrix();
         }
     }
 

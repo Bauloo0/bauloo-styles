@@ -31,7 +31,8 @@ public final class CobwebOutline {
     private static final int SECTION_RADIUS = 3;
     private static final int MAX_BOXES = 600;
 
-    private static List<BlockPos> webs = List.of();
+    private static List<BlockPos> webs = new ArrayList<>();
+    private static int ticks;
 
     private CobwebOutline() {
     }
@@ -41,11 +42,16 @@ public final class CobwebOutline {
             StylesUiConfig.load();
             if (client.world == null || client.player == null || !StylesUiConfig.cobwebOutline) {
                 if (!webs.isEmpty()) {
-                    webs = List.of();
+                    webs = new ArrayList<>();
                 }
                 return;
             }
-            webs = scan(client.world, client.player.getBlockPos());
+            // the search looks at a lot of blocks: every third tick is enough, broken webs go right away
+            if (++ticks % 3 == 0) {
+                webs = scan(client.world, client.player.getBlockPos());
+            } else {
+                webs.removeIf(p -> !client.world.getBlockState(p).isOf(Blocks.COBWEB));
+            }
         });
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
             try {
@@ -130,8 +136,10 @@ public final class CobwebOutline {
     private static void frame(VertexConsumer b, Matrix4f m, float x, float y, float z) {
         float T = StylesUiConfig.cobwebOutlineWidth / 64.0F;
         float i = 1 - T;
-        for (float a : new float[]{0, i}) {
-            for (float c : new float[]{0, i}) {
+        for (int j = 0; j < 4; j++) {
+            float a = j < 2 ? 0 : i;
+            float c = j % 2 == 0 ? 0 : i;
+            {
                 bar(b, m, x, y + a, z + c, x + 1, y + a + T, z + c + T);         // along x
                 bar(b, m, x + a, y, z + c, x + a + T, y + 1, z + c + T);         // along y
                 bar(b, m, x + a, y + c, z, x + a + T, y + c + T, z + 1);         // along z
@@ -139,15 +147,15 @@ public final class CobwebOutline {
         }
     }
 
-    /** A small box, lighter on top and darker below like a block in the world. */
+    /** A small box, lighter on top and darker below like a block in the world; only the sides facing the camera (at 0, 0, 0). */
     private static void bar(VertexConsumer b, Matrix4f m, float x0, float y0, float z0, float x1, float y1, float z1) {
         int a = COLOR >>> 24;
-        quad(b, m, a, 1.0F, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0);   // up
-        quad(b, m, a, 0.55F, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);  // down
-        quad(b, m, a, 0.8F, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);   // north
-        quad(b, m, a, 0.8F, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);   // south
-        quad(b, m, a, 0.68F, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);  // west
-        quad(b, m, a, 0.68F, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);  // east
+        if (y1 < 0) quad(b, m, a, 1.0F, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0);   // up
+        if (y0 > 0) quad(b, m, a, 0.55F, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);  // down
+        if (z0 > 0) quad(b, m, a, 0.8F, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);   // north
+        if (z1 < 0) quad(b, m, a, 0.8F, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);   // south
+        if (x0 > 0) quad(b, m, a, 0.68F, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);  // west
+        if (x1 < 0) quad(b, m, a, 0.68F, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);  // east
     }
 
     private static void quad(VertexConsumer b, Matrix4f m, int alpha, float shade,

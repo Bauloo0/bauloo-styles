@@ -60,6 +60,8 @@ public final class StylesStats {
             body.addProperty("id", deviceHash());
             // the Minecraft name: only bauloo sees it (online list with his admin key)
             body.addProperty("name", net.minecraft.client.MinecraftClient.getInstance().getSession().getUsername());
+            // the mod version, so bauloo sees how many play the newest one
+            body.addProperty("v", WhatsNew.installed());
             HttpRequest request = HttpRequest.newBuilder(URI.create(base + "/ping"))
                     .header("Content-Type", "application/json")
                     .timeout(Duration.ofSeconds(15))

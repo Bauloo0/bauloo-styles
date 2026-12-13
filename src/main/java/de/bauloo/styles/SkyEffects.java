@@ -28,7 +28,9 @@ public final class SkyEffects {
     /** { key, label } in menu order */
     public static final String[][] EFFECTS = {
             {"shooting", "Shooting Stars"}, {"shower", "Meteor Shower"}, {"aurora", "Aurora"}, {"milky", "Milky Way"},
-            {"twinkle", "Twinkle"}, {"comet", "Comet"}, {"constellations", "Constellations"}, {"blood", "Blood Moon"}};
+            {"twinkle", "Twinkle"}, {"comet", "Comet"}, {"constellations", "Constellations"}, {"blood", "Blood Moon"},
+            {"fireworks", "Fireworks"}, {"sleigh", "Santa's Sleigh"}, {"snow", "Snow Glitter"}, {"planet", "Ringed Planet"},
+            {"nebula", "Nebula"}, {"lanterns", "Sky Lanterns"}, {"halo", "Moon Halo"}};
 
     private SkyEffects() {
     }
@@ -43,6 +45,13 @@ public final class SkyEffects {
             case "comet" -> StylesUiConfig.skyComet;
             case "constellations" -> StylesUiConfig.skyConstellations;
             case "blood" -> StylesUiConfig.skyBlood;
+            case "fireworks" -> StylesUiConfig.skyFireworks;
+            case "sleigh" -> StylesUiConfig.skySleigh;
+            case "snow" -> StylesUiConfig.skySnow;
+            case "planet" -> StylesUiConfig.skyPlanet;
+            case "nebula" -> StylesUiConfig.skyNebula;
+            case "lanterns" -> StylesUiConfig.skyLanterns;
+            case "halo" -> StylesUiConfig.skyHalo;
             default -> false;
         };
     }
@@ -57,6 +66,13 @@ public final class SkyEffects {
             case "comet" -> StylesUiConfig.skyComet = !StylesUiConfig.skyComet;
             case "constellations" -> StylesUiConfig.skyConstellations = !StylesUiConfig.skyConstellations;
             case "blood" -> StylesUiConfig.skyBlood = !StylesUiConfig.skyBlood;
+            case "fireworks" -> StylesUiConfig.skyFireworks = !StylesUiConfig.skyFireworks;
+            case "sleigh" -> StylesUiConfig.skySleigh = !StylesUiConfig.skySleigh;
+            case "snow" -> StylesUiConfig.skySnow = !StylesUiConfig.skySnow;
+            case "planet" -> StylesUiConfig.skyPlanet = !StylesUiConfig.skyPlanet;
+            case "nebula" -> StylesUiConfig.skyNebula = !StylesUiConfig.skyNebula;
+            case "lanterns" -> StylesUiConfig.skyLanterns = !StylesUiConfig.skyLanterns;
+            case "halo" -> StylesUiConfig.skyHalo = !StylesUiConfig.skyHalo;
             default -> {
                 return;
             }
@@ -87,13 +103,18 @@ public final class SkyEffects {
             timeBefore = StylesUiConfig.timeOverride;
         }
         StylesUiConfig.timeOverride = 18000;
-        for (int i = 0; i < 3; i++) {
-            spawnShooting(0.25F * i);
+        // with nothing switched on the preview shows the classics; else only what is switched on
+        boolean classics = count() == 0;
+        if (classics || StylesUiConfig.skyShooting) {
+            for (int i = 0; i < 3; i++) {
+                spawnShooting(0.25F * i);
+            }
         }
         showerStart = System.currentTimeMillis();
         // the aurora flares up right away
         stormStart = System.currentTimeMillis() - 2500;
         nextStorm = System.currentTimeMillis() + 60000;
+        SkyExtras.preview();
     }
 
     public static long previewLength() {
@@ -152,12 +173,13 @@ public final class SkyEffects {
         if (mc.world == null || night(mc.world, 1) < 0.25F) {
             return;
         }
-        boolean preview = now < previewUntil;
+        boolean preview = now < previewUntil && count() == 0;
+        SkyExtras.tick(mc, now, skyAngle(mc.world) * 360);
         if ((StylesUiConfig.skyShooting || preview) && now > nextShooting) {
             if (nextShooting != 0) {
                 spawnShooting(0);
             }
-            nextShooting = now + (preview ? 900 : 6000 + RANDOM.nextInt(12000));
+            nextShooting = now + (now < previewUntil ? 900 : 6000 + RANDOM.nextInt(12000));
         }
         if (StylesUiConfig.skyShower || preview) {
             if (showerStart == 0 || now - showerStart > SHOWER_EVERY) {
@@ -220,8 +242,13 @@ public final class SkyEffects {
         float r = Math.max(60, Math.min(180, mc.options.getClampedViewDistance() * 16 * 0.75F));
         float time = (System.currentTimeMillis() % 3_600_000L) / 1000F;
         float angle = skyAngle(world) * 360;
+        look(mc, angle);
         if (StylesUiConfig.skyBlood) {
             bloodMoon(matrices, consumers, r, angle, night);
+        }
+        if (SkyExtras.anySolid()) {
+            // solid things first; asking for another buffer afterwards would end this one
+            SkyExtras.solid(consumers.getBuffer(RenderLayers.entityTranslucentEmissive(Cosmetics.WHITE)), matrices, r, angle, night, time);
         }
         // the star sky turns like the vanilla stars
         matrices.push();
@@ -232,33 +259,227 @@ public final class SkyEffects {
         VertexConsumer glow = consumers.getBuffer(RenderLayers.lightning());
         Matrix4f m = matrices.peek().getPositionMatrix();
         if (StylesUiConfig.skyMilky) {
-            milkyWay(glow, stars, r, night);
+            show(MILKY, STILL, glow, stars, true, r, night, b -> milkyWay(b, null, r, night));
         }
         if (StylesUiConfig.skyTwinkle) {
-            twinkle(glow, stars, r, night, time);
+            show(TWINKLE, 16, glow, stars, true, r, night, b -> twinkle(b, null, r, night, time));
         }
         if (StylesUiConfig.skyConstellations) {
-            constellations(glow, stars, r, night);
+            show(PICTURE, STILL, glow, stars, true, r, night, b -> constellations(b, null, r, night));
         }
         if (StylesUiConfig.skyComet) {
-            comet(glow, m, r, night, time);
+            show(COMET, 60, glow, m, false, r, night, b -> comet(b, null, r, night, time));
         }
-        if (StylesUiConfig.skyAurora || preview) {
-            aurora(glow, m, r, night, time);
+        if (StylesUiConfig.skyAurora || (preview && count() == 0)) {
+            show(AURORA, 45, glow, m, false, r, night, b -> aurora(b, null, r, night, time));
         }
-        streaks(glow, m, r, night);
+        if (!STREAKS.isEmpty()) {
+            show(LIVE, 0, glow, m, false, r, night, b -> streaks(b, null, r, night));
+        }
+        SkyExtras.glow(glow, m, stars, r, angle, night, time, tick);
+    }
+
+    // ------------------------------------------------------------------ shapes that are kept
+
+    static final long STILL = Long.MAX_VALUE;
+    private static final Mesh MILKY = new Mesh(), TWINKLE = new Mesh(), PICTURE = new Mesh(), COMET = new Mesh(),
+            AURORA = new Mesh(), LIVE = new Mesh(), BLOOD = new Mesh();
+
+    interface Fill {
+        void fill(Mesh mesh);
+    }
+
+    /** where the camera looks: in world directions, and turned into the star sky */
+    private static final Vector3f LOOK = new Vector3f(), STAR_LOOK = new Vector3f();
+    /** cosine of the widest angle from the middle of the screen that is still drawn (with a good margin) */
+    private static float wide;
+
+    private static void look(MinecraftClient mc, float angle) {
+        double yaw = Math.toRadians(mc.gameRenderer.getCamera().getYaw());
+        double pitch = Math.toRadians(mc.gameRenderer.getCamera().getPitch());
+        LOOK.set((float) (-Math.sin(yaw) * Math.cos(pitch)), (float) -Math.sin(pitch), (float) (Math.cos(yaw) * Math.cos(pitch)));
+        STAR_LOOK.set(LOOK).rotateY((float) Math.toRadians(90)).rotateX((float) Math.toRadians(-angle));
+        double fov = Math.min(150, mc.options.getFov().getValue() * 1.3);
+        double aspect = mc.getWindow().getFramebufferWidth() / (double) Math.max(1, mc.getWindow().getFramebufferHeight());
+        double corner = Math.atan(Math.tan(Math.toRadians(fov / 2)) * Math.sqrt(1 + aspect * aspect));
+        wide = (float) Math.cos(Math.min(Math.PI, corner + Math.toRadians(20)));
+    }
+
+    /** true when something at p (star sky), about size degrees big, can be on the screen */
+    static boolean inView(Vector3f p, float size) {
+        double to = Math.acos(Math.max(-1, Math.min(1, p.dot(STAR_LOOK) / p.length())));
+        return to < Math.acos(wide) + Math.toRadians(size);
+    }
+
+    /** true when a small thing at (x, y, z), dist away in the world, can be on the screen */
+    static boolean ahead(float x, float y, float z, float dist) {
+        return x * LOOK.x + y * LOOK.y + z * LOOK.z > wide * dist;
+    }
+
+    /** is the kept shape too old? then it is emptied and has to be filled again */
+    static boolean stale(Mesh mesh, long every, float r, float night) {
+        long now = System.currentTimeMillis();
+        if (mesh.at != 0 && mesh.r == r && Math.abs(mesh.night - night) < 0.01F && now >= mesh.at && now - mesh.at < every) {
+            return false;
+        }
+        mesh.n = 0;
+        mesh.at = now;
+        mesh.r = r;
+        mesh.night = night;
+        return true;
+    }
+
+    /**
+     * Draws one effect. Working out its shape is the expensive part, so that happens only every few
+     * milliseconds (STILL: once); the frames between draw the kept shape.
+     */
+    static void show(Mesh mesh, long every, VertexConsumer b, Matrix4f m, boolean stars, float r, float night, Fill fill) {
+        if (stale(mesh, every, r, night)) {
+            fill.fill(mesh);
+            mesh.sent = false;
+        }
+        // things that change on every frame are small: those go the normal way
+        if (every > 0 && mesh.drawKept(m, true, 1)) {
+            return;
+        }
+        mesh.draw(b, m, stars ? STAR_LOOK : LOOK, wide);
+    }
+
+    /** Glowing quads around the camera, kept as plain numbers so they can be drawn again. */
+    static final class Mesh {
+        private float[] pos = new float[12 * 256];
+        private int[] col = new int[4 * 256];
+        /** quads */
+        private int n;
+        private long at;
+        private float r, night;
+        private final SkyGpu.Shape shape = new SkyGpu.Shape();
+        /** is the shape on the graphics card up to date? */
+        private boolean sent;
+
+        void changed() {
+            sent = false;
+        }
+
+        /** draws it from the graphics card's own memory; false when that is not possible */
+        boolean drawKept(Matrix4f m, boolean glow, float bright) {
+            if (!SkyGpu.usable()) {
+                return false;
+            }
+            if (!sent) {
+                shape.upload(pos, col, n);
+                sent = true;
+            }
+            return SkyGpu.draw(shape, m, glow, bright);
+        }
+
+        /** one quad, seen from the camera in the middle: only the side facing it is kept */
+        void face(Vector3f p1, int c1, Vector3f p2, int c2, Vector3f p3, int c3, Vector3f p4, int c4) {
+            if ((c1 | c2 | c3 | c4) >>> 24 == 0) {
+                return;
+            }
+            float ax = p3.x - p1.x, ay = p3.y - p1.y, az = p3.z - p1.z;
+            float bx = p4.x - p2.x, by = p4.y - p2.y, bz = p4.z - p2.z;
+            float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+            float d = -(nx * p1.x + ny * p1.y + nz * p1.z);
+            float edgeOn = 0.0004F * (nx * nx + ny * ny + nz * nz) * (p1.x * p1.x + p1.y * p1.y + p1.z * p1.z);
+            if (d > 0 || d * d < edgeOn) {
+                put(p1, c1, p2, c2, p3, c3, p4, c4);
+            }
+            if (d <= 0 || d * d < edgeOn) {
+                put(p4, c4, p3, c3, p2, c2, p1, c1);
+            }
+        }
+
+        /** one quad as it is */
+        void put(Vector3f p1, int c1, Vector3f p2, int c2, Vector3f p3, int c3, Vector3f p4, int c4) {
+            corner(p1.x, p1.y, p1.z, c1, 0);
+            corner(p2.x, p2.y, p2.z, c2, 1);
+            corner(p3.x, p3.y, p3.z, c3, 2);
+            corner(p4.x, p4.y, p4.z, c4, 3);
+            n++;
+        }
+
+        private void corner(float x, float y, float z, int c, int k) {
+            int i = n * 4 + k;
+            if (i >= col.length) {
+                col = java.util.Arrays.copyOf(col, col.length * 2);
+                pos = java.util.Arrays.copyOf(pos, pos.length * 2);
+            }
+            col[i] = c;
+            pos[i * 3] = x;
+            pos[i * 3 + 1] = y;
+            pos[i * 3 + 2] = z;
+        }
+
+        /** the corner k (0 to 3) of the next quad */
+        void solid(float x, float y, float z, int c, int k) {
+            corner(x, y, z, c, k);
+            if (k == 3) {
+                n++;
+            }
+        }
+
+        /** everything at most "wide" (a cosine) away from where the camera looks */
+        void draw(VertexConsumer b, Matrix4f m, Vector3f look, float wide) {
+            float lx = look.x, ly = look.y, lz = look.z;
+            float[] pos = this.pos;
+            int[] col = this.col;
+            for (int q = 0; q < n; q++) {
+                int i = q * 12;
+                float far = wide * (float) Math.sqrt(pos[i] * pos[i] + pos[i + 1] * pos[i + 1] + pos[i + 2] * pos[i + 2]);
+                if (pos[i] * lx + pos[i + 1] * ly + pos[i + 2] * lz < far
+                        && pos[i + 6] * lx + pos[i + 7] * ly + pos[i + 8] * lz < far
+                        && pos[i + 3] * lx + pos[i + 4] * ly + pos[i + 5] * lz < far
+                        && pos[i + 9] * lx + pos[i + 10] * ly + pos[i + 11] * lz < far) {
+                    continue;
+                }
+                for (int k = 0; k < 4; k++) {
+                    b.vertex(m, pos[i + k * 3], pos[i + k * 3 + 1], pos[i + k * 3 + 2]).color(col[q * 4 + k]);
+                }
+            }
+        }
+
+        /** the same for the solid layer, always all of it */
+        void drawSolid(VertexConsumer vc, MatrixStack.Entry e) {
+            for (int i = 0; i < n * 4; i++) {
+                vc.vertex(e, pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).color(col[i]).texture(0.5F, 0.5F)
+                        .overlay(OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(e, 0, 1, 0);
+            }
+        }
+    }
+
+    // ---- quick sine: a table with straight lines between the steps (off by less than a millionth)
+
+    private static final float[] SINES = new float[4097];
+
+    static {
+        for (int i = 0; i < SINES.length; i++) {
+            SINES[i] = (float) Math.sin(i * Math.PI * 2 / 4096);
+        }
+    }
+
+    static float sin(double a) {
+        double x = a * (4096 / (Math.PI * 2));
+        double f = Math.floor(x);
+        int i = (int) ((long) f & 4095);
+        return SINES[i] + (SINES[i + 1] - SINES[i]) * (float) (x - f);
+    }
+
+    static float cos(double a) {
+        return sin(a + Math.PI / 2);
     }
 
     /** direction for an azimuth (0 = north, 90 = east) and elevation in degrees */
-    private static Vector3f dir(float az, float el) {
+    static Vector3f dir(float az, float el) {
         double a = Math.toRadians(az);
         double e = Math.toRadians(el);
-        return new Vector3f((float) (Math.sin(a) * Math.cos(e)), (float) Math.sin(e), (float) (-Math.cos(a) * Math.cos(e)));
+        return new Vector3f((sin(a) * cos(e)), sin(e), (-cos(a) * cos(e)));
     }
 
     // ---- shooting stars and meteors
 
-    private static void streaks(VertexConsumer b, Matrix4f m, float r, float night) {
+    private static void streaks(Mesh b, Matrix4f m, float r, float night) {
         long now = System.currentTimeMillis();
         for (Streak s : STREAKS) {
             float t = (now - s.born()) / 1000F;
@@ -308,7 +529,7 @@ public final class SkyEffects {
         return t < 0 || t > 1 ? 0 : (float) Math.sin(Math.PI * t);
     }
 
-    private static void aurora(VertexConsumer b, Matrix4f m, float r, float night, float time) {
+    private static void aurora(Mesh b, Matrix4f m, float r, float night, float time) {
         float storm = substorm();
         long now = System.currentTimeMillis();
         float dt = lastAuroraMs == 0 ? 0 : Math.min(0.2F, (now - lastAuroraMs) / 1000F);
@@ -350,15 +571,15 @@ public final class SkyEffects {
                     double f1 = ra * 3 + time * 0.08F + c[4];
                     double f2 = ra * 7 - time * 0.13F + c[4] * 2;
                     double f3 = ra * 17 + time * 0.21F + c[4];
-                    float base = c[2] + dEl + 5 * (float) Math.sin(f1) + 2.5F * (float) Math.sin(f2) + 1.1F * (float) Math.sin(f3);
-                    float slope = (float) Math.abs(5 * 3 * Math.cos(f1) + 2.5 * 7 * Math.cos(f2) + 1.1 * 17 * Math.cos(f3)) / 40F;
+                    float base = c[2] + dEl + 5 * sin(f1) + 2.5F * sin(f2) + 1.1F * sin(f3);
+                    float slope = (float) Math.abs(5 * 3 * cos(f1) + 2.5 * 7 * cos(f2) + 1.1 * 17 * cos(f3)) / 40F;
                     // where it folds towards you it glows more
                     float fold = 0.8F + 0.35F * Math.min(1, slope);
                     // fine silky rays, in soft bundles
-                    float fine = 0.5F + 0.5F * (float) Math.sin(ra * 160 + rayPhase * 0.6F + 2 * Math.sin(ra * 9 + time * 0.2F));
-                    float bundle = 0.5F + 0.5F * (float) Math.sin(ra * 41 - rayPhase * 0.35F + c[4]);
+                    float fine = 0.5F + 0.5F * sin(ra * 160 + rayPhase * 0.6F + 2 * sin(ra * 9 + time * 0.2F));
+                    float bundle = 0.5F + 0.5F * sin(ra * 41 - rayPhase * 0.35F + c[4]);
                     // a quick fine shimmer on top
-                    float shimmer = 0.88F + 0.12F * (float) Math.sin(ra * 230 + rayPhase * 4.5F + c[4]);
+                    float shimmer = 0.88F + 0.12F * sin(ra * 230 + rayPhase * 4.5F + c[4]);
                     float ray = (0.55F + 0.45F * fine * (0.4F + 0.6F * bundle)) * shimmer;
                     // bright waves running sideways along the curtain
                     double ph = (az / 360.0 * 3 - time * 0.035 + c[4]) % 1.0;
@@ -366,13 +587,16 @@ public final class SkyEffects {
                         ph += 1;
                     }
                     float pulse = (float) Math.exp(-(ph - 0.5) * (ph - 0.5) * 70);
-                    float h = c[3] * (0.75F + 0.2F * (float) Math.sin(ra * 2 + time * 0.05F + c[4]) + 0.2F * ray);
+                    float h = c[3] * (0.75F + 0.2F * sin(ra * 2 + time * 0.05F + c[4]) + 0.2F * ray);
                     float edge = Math.min(1, Math.min(u, 1 - u) * 5);
                     float k = night * c[5] * dim * edge * edge * (3 - 2 * edge) * fold * (0.85F + 0.3F * pulse) * (1 + 0.65F * storm);
+                    float sa = sin(ra), ca = cos(ra);
                     Vector3f[] pts = new Vector3f[at.length];
                     float[] in = new float[at.length];
                     for (int j = 0; j < at.length; j++) {
-                        pts[j] = dir(az, base + h * at[j]).mul(sr);
+                        double el = Math.toRadians(base + h * at[j]);
+                        float flat = cos(el) * sr;
+                        pts[j] = new Vector3f(sa * flat, sin(el) * sr, -ca * flat);
                         in[j] = Math.min(1, k * alpha[j] * (j >= 3 ? ray : 0.75F + 0.25F * ray));
                     }
                     if (lo != null) {
@@ -389,7 +613,7 @@ public final class SkyEffects {
     }
 
     /** the corona: thin rays high above you that all run together towards the top of the sky */
-    private static void corona(VertexConsumer b, Matrix4f m, float r, float night, float time, float storm) {
+    private static void corona(Mesh b, Matrix4f m, float r, float night, float time, float storm) {
         float a = night * (0.35F + 0.65F * storm);
         if (a < 0.02F) {
             return;
@@ -397,13 +621,13 @@ public final class SkyEffects {
         float cr = r * 0.84F;
         int rays = 220;
         for (int i = 0; i < rays; i++) {
-            float az = i * 360F / rays + (float) Math.sin(i * 7.31) * 1.5F;
+            float az = i * 360F / rays + sin(i * 7.31) * 1.5F;
             double ra = Math.toRadians(az);
-            float glow = 0.5F + 0.5F * (float) Math.sin(ra * 13 + rayPhase * 0.7F + Math.sin(i * 3.7) * 3);
-            glow *= 0.5F + 0.5F * (float) Math.sin(ra * 37 - rayPhase * 1.3F);
+            float glow = 0.5F + 0.5F * sin(ra * 13 + rayPhase * 0.7F + sin(i * 3.7) * 3);
+            glow *= 0.5F + 0.5F * sin(ra * 37 - rayPhase * 1.3F);
             glow *= glow;
-            float lo = 46 + 6 * (float) Math.sin(ra * 3 + time * 0.1F);
-            float hi = 82 + 4 * (float) Math.sin(ra * 5 - time * 0.07F);
+            float lo = 46 + 6 * sin(ra * 3 + time * 0.1F);
+            float hi = 82 + 4 * sin(ra * 5 - time * 0.07F);
             // soft at both ends, brightest a third of the way up
             Vector3f p0 = dir(az, lo).mul(cr);
             Vector3f p1 = dir(az, lo + (hi - lo) * 0.3F).mul(cr);
@@ -415,7 +639,7 @@ public final class SkyEffects {
     }
 
     /** a soft green glow behind a curtain and a faint purple one high above it */
-    private static void auroraHaze(VertexConsumer b, Matrix4f m, float[] c, float r, float night) {
+    private static void auroraHaze(Mesh b, Matrix4f m, float[] c, float r, float night) {
         float span = c[1] - c[0];
         Vector3f[] haze = null;
         for (int i = 0; i <= 40; i++) {
@@ -435,7 +659,7 @@ public final class SkyEffects {
 
     private static float[] milky;
 
-    private static void milkyWay(VertexConsumer b, Matrix4f m, float r, float night) {
+    private static void milkyWay(Mesh b, Matrix4f m, float r, float night) {
         if (milky == null) {
             Random rnd = new Random(42);
             int n = 2600;
@@ -473,7 +697,7 @@ public final class SkyEffects {
 
     private static float[] twinkles;
 
-    private static void twinkle(VertexConsumer b, Matrix4f m, float r, float night, float time) {
+    private static void twinkle(Mesh b, Matrix4f m, float r, float night, float time) {
         if (twinkles == null) {
             Random rnd = new Random(7);
             twinkles = new float[110 * 6];
@@ -512,7 +736,7 @@ public final class SkyEffects {
      * A big comet like in "Your Name": it crosses the whole sky in a minute and a half, its tail reaches
      * far behind it, and halfway a second piece breaks off with its own pink tail.
      */
-    private static void comet(VertexConsumer b, Matrix4f m, float r, float night, float time) {
+    private static void comet(Mesh b, Matrix4f m, float r, float night, float time) {
         // it stands still high in the sky, already broken in two
         float u = 0.55F;
         float show = night;
@@ -541,7 +765,7 @@ public final class SkyEffects {
      * deep blue at that edge and pink to purple on the other, with glitter around it.
      * off pushes it sideways off the way (radians), size makes it smaller.
      */
-    private static void cometTail(VertexConsumer b, Matrix4f m, float r, float a, float u, float off, int steps, float size,
+    private static void cometTail(Mesh b, Matrix4f m, float r, float a, float u, float off, int steps, float size,
                                   float time) {
         if (filaments == null) {
             Random rnd = new Random(11);
@@ -634,7 +858,7 @@ public final class SkyEffects {
     }
 
     /** the ion tail: straight, thin and electric blue, a little off the curved dust tail */
-    private static void ionTail(VertexConsumer b, Matrix4f m, float r, float a, float u, Vector3f head, float time) {
+    private static void ionTail(Mesh b, Matrix4f m, float r, float a, float u, Vector3f head, float time) {
         Vector3f h = new Vector3f(head).normalize();
         Vector3f back = cometPath(u - 0.02F).sub(cometPath(u)).normalize();
         Vector3f side = cometSide(u);
@@ -683,7 +907,7 @@ public final class SkyEffects {
             {{0, 1}, {2, 3}, {4, 5}, {4, 6}, {5, 7}, {6, 8}, {7, 9}}};
     private static final float[][] PLACES = {{40, 35}, {150, 55}, {250, 40}};
 
-    private static void constellations(VertexConsumer b, Matrix4f stars, float r, float night) {
+    private static void constellations(Mesh b, Matrix4f stars, float r, float night) {
         float a = night * night;
         for (int s = 0; s < PICTURES.length; s++) {
             float[][] pts = PICTURES[s];
@@ -717,9 +941,11 @@ public final class SkyEffects {
         VertexConsumer glow = consumers.getBuffer(RenderLayers.lightning());
         Matrix4f m = matrices.peek().getPositionMatrix();
         Vector3f centre = new Vector3f(0, -d * 1.005F, 0);
-        glowDisc(glow, m, centre, s * 1.5F, argb(0.5F * night, 0xFF5A30), argb(0, 0xFF3A20));
-        glowDisc(glow, m, centre, s * 3.2F, argb(0.32F * night, 0xE8301E), argb(0, 0xC8201A));
-        glowDisc(glow, m, centre, s * 6.5F, argb(0.14F * night, 0xC8201A), argb(0, 0x8A1010));
+        BLOOD.n = 0;
+        glowDisc(BLOOD, null, centre, s * 1.5F, argb(0.5F * night, 0xFF5A30), argb(0, 0xFF3A20));
+        glowDisc(BLOOD, null, centre, s * 3.2F, argb(0.32F * night, 0xE8301E), argb(0, 0xC8201A));
+        glowDisc(BLOOD, null, centre, s * 6.5F, argb(0.14F * night, 0xC8201A), argb(0, 0x8A1010));
+        BLOOD.draw(glow, m, LOOK, -2);
         matrices.pop();
         // the night sky only a little red (terrain hides the lower half)
         m = matrices.peek().getPositionMatrix();
@@ -728,10 +954,12 @@ public final class SkyEffects {
         int[][] faces = {{-1, 1, -1, 1, 1, -1, 1, 1, 1, -1, 1, 1}, {-1, -1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1},
                 {-1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1}, {-1, -1, -1, -1, -1, 1, -1, 1, 1, -1, 1, -1},
                 {1, -1, -1, 1, -1, 1, 1, 1, 1, 1, 1, -1}};
+        BLOOD.n = 0;
         for (int[] f : faces) {
-            quad(glow, m, new Vector3f(f[0], f[1], f[2]).mul(big), tint, new Vector3f(f[3], f[4], f[5]).mul(big), tint,
+            quad(BLOOD, null, new Vector3f(f[0], f[1], f[2]).mul(big), tint, new Vector3f(f[3], f[4], f[5]).mul(big), tint,
                     new Vector3f(f[6], f[7], f[8]).mul(big), tint, new Vector3f(f[9], f[10], f[11]).mul(big), tint);
         }
+        BLOOD.draw(glow, m, LOOK, -2);
     }
 
     /** a flat round disk at height y (facing down/up), lit full bright: colour inside, colour at the rim */
@@ -757,7 +985,7 @@ public final class SkyEffects {
     // ------------------------------------------------------------------ glow helpers
 
     /** a soft square facing the camera: centre colour c, rim colour edge */
-    private static void billboard(VertexConsumer b, Matrix4f m, Vector3f p, float s, int c, int edge) {
+    static void billboard(Mesh b, Matrix4f m, Vector3f p, float s, int c, int edge) {
         Vector3f view = new Vector3f(p).normalize();
         Vector3f right = new Vector3f(view).cross(0, 1, 0);
         if (right.lengthSquared() < 1.0E-6F) {
@@ -777,7 +1005,7 @@ public final class SkyEffects {
     }
 
     /** a soft round glow facing the camera: colour c in the middle, edge at the rim */
-    private static void glowDisc(VertexConsumer b, Matrix4f m, Vector3f p, float rad, int c, int edge) {
+    static void glowDisc(Mesh b, Matrix4f m, Vector3f p, float rad, int c, int edge) {
         Vector3f view = new Vector3f(p).normalize();
         Vector3f right = new Vector3f(view).cross(0, 1, 0);
         if (right.lengthSquared() < 1.0E-6F) {
@@ -785,21 +1013,35 @@ public final class SkyEffects {
         }
         right.normalize();
         Vector3f up = new Vector3f(right).cross(view).normalize();
-        int seg = 16;
-        Vector3f prev = null;
+        // two rings of corners: the fade drops fast near the middle and slowly at the rim (close to a soft
+        // round falloff), and with more segments the edges of the slices no longer show
+        int seg = 28;
+        float in = 0.42F;
+        int ca = c >>> 24, ea = edge >>> 24;
+        int midRgb = 0;
+        for (int sh = 0; sh <= 16; sh += 8) {
+            midRgb |= ((((c >> sh) & 255) + ((edge >> sh) & 255)) / 2) << sh;
+        }
+        int mid = (Math.round(ca * 0.32F + ea * 0.68F) << 24) | midRgb;
+        Vector3f prevIn = null, prevOut = null;
         for (int i = 0; i <= seg; i++) {
             double a = Math.PI * 2 * i / seg;
-            Vector3f q = new Vector3f(p).add(new Vector3f(right).mul((float) Math.cos(a) * rad))
-                    .add(new Vector3f(up).mul((float) Math.sin(a) * rad));
-            if (prev != null) {
-                quad(b, m, p, c, prev, edge, q, edge, p, c);
+            float cs = cos(a), sn = sin(a);
+            Vector3f qOut = new Vector3f(p).add(right.x * cs * rad + up.x * sn * rad, right.y * cs * rad + up.y * sn * rad,
+                    right.z * cs * rad + up.z * sn * rad);
+            Vector3f qIn = new Vector3f(p).add(right.x * cs * rad * in + up.x * sn * rad * in, right.y * cs * rad * in + up.y * sn * rad * in,
+                    right.z * cs * rad * in + up.z * sn * rad * in);
+            if (prevOut != null) {
+                quad(b, m, p, c, prevIn, mid, qIn, mid, p, c);
+                quad(b, m, prevIn, mid, prevOut, edge, qOut, edge, qIn, mid);
             }
-            prev = q;
+            prevIn = qIn;
+            prevOut = qOut;
         }
     }
 
     /** a thin plus through p: two crossing streaks */
-    private static void sparkle(VertexConsumer b, Matrix4f m, Vector3f p, float len, float w, int c) {
+    static void sparkle(Mesh b, Matrix4f m, Vector3f p, float len, float w, int c) {
         Vector3f view = new Vector3f(p).normalize();
         Vector3f right = new Vector3f(view).cross(0, 1, 0);
         if (right.lengthSquared() < 1.0E-6F) {
@@ -816,7 +1058,7 @@ public final class SkyEffects {
     }
 
     /** a flat strip from a to b facing the camera, w0/w1 half widths, colours at both ends */
-    private static void ribbon(VertexConsumer b, Matrix4f m, Vector3f a, Vector3f e, float w0, float w1, int c0, int c1) {
+    static void ribbon(Mesh b, Matrix4f m, Vector3f a, Vector3f e, float w0, float w1, int c0, int c1) {
         Vector3f along = new Vector3f(e).sub(a);
         Vector3f side = along.cross(a, new Vector3f());
         if (side.lengthSquared() < 1.0E-8F) {
@@ -827,19 +1069,12 @@ public final class SkyEffects {
                 new Vector3f(e).sub(new Vector3f(side).mul(w1)), c1, new Vector3f(e).add(new Vector3f(side).mul(w1)), c1);
     }
 
-    /** one quad, drawn from both sides */
-    private static void quad(VertexConsumer b, Matrix4f m, Vector3f p1, int c1, Vector3f p2, int c2, Vector3f p3, int c3, Vector3f p4, int c4) {
-        b.vertex(m, p1.x, p1.y, p1.z).color(c1);
-        b.vertex(m, p2.x, p2.y, p2.z).color(c2);
-        b.vertex(m, p3.x, p3.y, p3.z).color(c3);
-        b.vertex(m, p4.x, p4.y, p4.z).color(c4);
-        b.vertex(m, p4.x, p4.y, p4.z).color(c4);
-        b.vertex(m, p3.x, p3.y, p3.z).color(c3);
-        b.vertex(m, p2.x, p2.y, p2.z).color(c2);
-        b.vertex(m, p1.x, p1.y, p1.z).color(c1);
+    /** one quad, facing the camera whichever way round it is given */
+    static void quad(Mesh b, Matrix4f m, Vector3f p1, int c1, Vector3f p2, int c2, Vector3f p3, int c3, Vector3f p4, int c4) {
+        b.face(p1, c1, p2, c2, p3, c3, p4, c4);
     }
 
-    private static int argb(float alpha, int rgb) {
+    static int argb(float alpha, int rgb) {
         int a = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
         return (a << 24) | (rgb & 0xFFFFFF);
     }

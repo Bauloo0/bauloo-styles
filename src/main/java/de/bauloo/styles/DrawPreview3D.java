@@ -67,12 +67,24 @@ public final class DrawPreview3D {
      * @param hover side * 256 + pixel to light up (the one under the mouse), or -1
      */
     public void render(DrawContext ctx, int x, int y, int w, int h, int[][] tex, int[] ids, boolean item, int hover) {
+        render(ctx, x, y, w, h, tex, ids, item, null, false, hover);
+    }
+
+    /**
+     * Like above; with glass (crystal: the six glass sides, same order as tex) the cube is drawn like the end crystal
+     * in the game: two glass cages and the core inside, tilted and (spin) turning like the real one.
+     */
+    public void render(DrawContext ctx, int x, int y, int w, int h, int[][] tex, int[] ids, boolean item,
+                       int[][] glass, boolean spin, int hover) {
         long now = System.currentTimeMillis();
         float dt = lastFrame == 0 ? 0 : Math.min(0.1F, (now - lastFrame) / 1000F);
         lastFrame = now;
-        // turns by itself until you grab it, and again a few seconds after you let go
-        if (now - lastTouch > 3000) {
+        // turns by itself until you grab it, and again a few seconds after you let go (the crystal spins on its own)
+        if (now - lastTouch > 3000 && glass == null) {
             yaw += dt * 0.8F;
+        }
+        if (glass != null && spin) {
+            crystalSpin += dt * (float) Math.toRadians(60);
         }
 
         double scale = MinecraftClient.getInstance().getWindow().getScaleFactor();
@@ -86,6 +98,8 @@ public final class DrawPreview3D {
         shadow(item);
         if (item) {
             item(tex[0], ids[0]);
+        } else if (glass != null) {
+            crystal(tex, ids, glass);
         } else {
             cube(tex, ids);
         }
@@ -197,6 +211,62 @@ public final class DrawPreview3D {
         face(tex[5], ids[5], -0.5F, -0.5F, 0.5F, 1, 0, 0, 0, 0, -1, 0, -1, 0);
     }
 
+    // ------------------------------------------------------------------ the end crystal
+
+    /** how far the crystal has turned (radians), like the game's spin of 3 degrees per tick */
+    private float crystalSpin;
+    /** turns and scales every point before the view (row-major 3x3); null = none */
+    private float[] pre;
+    /** glass: no picking (paint goes through to the core), both sides of every face drawn */
+    private boolean glassPass;
+
+    private static float[] mul(float[] a, float[] b) {
+        float[] r = new float[9];
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+            }
+        }
+        return r;
+    }
+
+    private static float[] rotY(float a) {
+        float c = (float) Math.cos(a), s = (float) Math.sin(a);
+        return new float[]{c, 0, s, 0, 1, 0, -s, 0, c};
+    }
+
+    /** 60 degrees around (1, 0, 1), the tilt the game gives every layer of the crystal */
+    private static final float[] TILT;
+
+    static {
+        double a = Math.PI / 3, c = Math.cos(a), s = Math.sin(a), t = 1 - c;
+        double x = Math.sqrt(0.5), z = Math.sqrt(0.5);
+        TILT = new float[]{(float) (t * x * x + c), (float) (-s * z), (float) (t * x * z),
+                (float) (s * z), (float) c, (float) (-s * x),
+                (float) (t * x * z), (float) (s * x), (float) (t * z * z + c)};
+    }
+
+    private static float[] scale(float k) {
+        return new float[]{k, 0, 0, 0, k, 0, 0, 0, k};
+    }
+
+    private void crystal(int[][] core, int[] ids, int[][] glass) {
+        float[] spin = rotY(crystalSpin);
+        float[] outer = mul(scale(0.62F), mul(spin, TILT));
+        float[] inner = mul(outer, mul(scale(0.875F), mul(TILT, spin)));
+        float[] heart = mul(inner, mul(scale(0.875F), mul(TILT, spin)));
+        int[] none = {-1, -1, -1, -1, -1, -1};
+        glassPass = true;
+        pre = outer;
+        cube(glass, none);
+        pre = inner;
+        cube(glass, none);
+        glassPass = false;
+        pre = heart;
+        cube(core, ids);
+        pre = null;
+    }
+
     private void face(int[] px, int id, float ox, float oy, float oz, float ux, float uy, float uz,
                       float vx, float vy, float vz, float nx, float ny, float nz) {
         float t = 1 / 16F;
@@ -206,7 +276,7 @@ public final class DrawPreview3D {
                 if (!solid(c)) {
                     continue;
                 }
-                quadId = id * 256 + y * 16 + x;
+                quadId = id < 0 ? -1 : id * 256 + y * 16 + x;
                 float ax = ox + (ux * x + vx * y) * t, ay = oy + (uy * x + vy * y) * t, az = oz + (uz * x + vz * y) * t;
                 quad(c, nx, ny, nz,
                         ax, ay, az,
@@ -243,6 +313,25 @@ public final class DrawPreview3D {
     private final float[] tmp = new float[12];
 
     private void quad(int c, float nx, float ny, float nz, float... p) {
+        if (pre != null) {
+            float[] m = pre;
+            for (int i = 0; i < 4; i++) {
+                float x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
+                p[i * 3] = m[0] * x + m[1] * y + m[2] * z;
+                p[i * 3 + 1] = m[3] * x + m[4] * y + m[5] * z;
+                p[i * 3 + 2] = m[6] * x + m[7] * y + m[8] * z;
+            }
+            float x = nx, y = ny, z = nz;
+            nx = m[0] * x + m[1] * y + m[2] * z;
+            ny = m[3] * x + m[4] * y + m[5] * z;
+            nz = m[6] * x + m[7] * y + m[8] * z;
+            float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+            if (len > 0) {
+                nx /= len;
+                ny /= len;
+                nz /= len;
+            }
+        }
         float cy = (float) Math.cos(yaw), sy = (float) Math.sin(yaw);
         float cp = (float) Math.cos(pitch), sp = (float) Math.sin(pitch);
         // turn the normal; faces looking away are skipped
@@ -251,7 +340,13 @@ public final class DrawPreview3D {
         float rny = ny * cp - rnz0 * sp;
         float rnz = ny * sp + rnz0 * cp;
         if (rnz <= 0.001F) {
-            return;
+            if (!glassPass) {
+                return;
+            }
+            // the far side of the glass shows through the gaps: drawn, lit as seen from inside
+            rnx = -rnx;
+            rny = -rny;
+            rnz = -rnz;
         }
         float s = size * 0.62F * zoom;
         for (int i = 0; i < 4; i++) {
@@ -303,7 +398,7 @@ public final class DrawPreview3D {
                 if (z > depth[i]) {
                     depth[i] = z;
                     color[i] = c;
-                    pick[i] = quadId + 1;
+                    pick[i] = quadId + 1; // glass: -1 + 1 = 0, nothing to paint there
                 }
             }
         }

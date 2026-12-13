@@ -19,7 +19,7 @@ public final class Cosmetics {
      * picking on one of them replaces the other.
      */
     public enum Slot {
-        CAPE("Capes"), MC_CAPE("MC Capes"), HEAD("Head"), AURA("Aura"), PET("Pets");
+        CAPE("Capes"), MC_CAPE("MC Capes"), HEAD("Head"), BACK("Back"), AURA("Aura"), PET("Pets");
 
         public final String title;
 
@@ -32,7 +32,11 @@ public final class Cosmetics {
     public static final String[][] CAPES = {
             {"tornado_night", "Tornado Night"}, {"crimson", "Crimson"}, {"vortex", "Vortex"},
             {"daydream", "Daydream"}, {"snake_blade", "Snake Blade"},
-            {"haunted_night", "Haunted Night"}, {"pumpkin_king", "Pumpkin King"}};
+            {"black_sun", "Black Sun"}, {"blood_torii", "Blood Torii"}, {"great_wave", "Great Wave"}, {"contour", "Contour"},
+            {"dragon_eye", "Dragon Eye"}, {"silent_night", "Silent Night"}, {"aurora", "Aurora"},
+            {"last_ronin", "Last Ronin"}, {"final_cut", "Final Cut"}, {"summer_sky", "Summer Sky"}, {"moon_wolf", "Moon Wolf"},
+            {"red_thunder", "Red Thunder"}, {"the_duel", "The Duel"}, {"last_crossing", "Last Crossing"}, {"cherry_hill", "Cherry Hill"},
+            {"three_cranes", "Three Cranes"}, {"lighthouse", "Lighthouse"}};
     /** Mojang's own capes: { key, label, texture hash }. Loaded from textures.minecraft.net when picked. */
     public static final String[][] MC_CAPES = {
             {"minecon2011", "MINECON 2011", "953cac8b779fe41383e675ee2b86071a71658f2180f56fbce8aa315ea70e2ed6"},
@@ -89,9 +93,17 @@ public final class Cosmetics {
     public static final String MC = "mc_";
 
     public static final String[][] HEADS = {
-            {"halo", "Halo"}, {"tophat", "Top Hat"}, {"pumpkin_head", "Pumpkin Head"}, {"witch_hat", "Witch Hat"}};
+            {"void_crown", "Void Crown"}, {"demon_horns", "Demon Horns"}, {"blood_crown", "Blood Crown"},
+            {"thunder_crown", "Thunder Crown"}, {"shadow_flame", "Shadow Flame"}, {"rune_circle", "Rune Circle"},
+            {"halo", "Halo"}, {"tophat", "Top Hat"},
+            {"strawhat", "Straw Hat"}, {"storm_cloud", "Storm Cloud"}, {"kitsune_mask", "Kitsune Mask"}, {"moon_kabuto", "Moon Kabuto"}};
+    /** 3D models on your back (VoxModels) */
+    public static final String[][] BACKS = {
+            {"dragon_wings", "Dragon Wings"}, {"twin_katanas", "Twin Katanas"}, {"blade_halo", "Blade Halo"},
+            {"spell_book", "Spell Book"}, {"soul_lantern", "Soul Lantern"}, {"penguin_pack", "Penguin Pack"}};
     public static final String[][] AURAS = {
-            {"sparkles", "Sparkles"}, {"bats", "Bats"}, {"souls", "Souls"}};
+            {"spirit_dragon", "Spirit Dragon"}, {"lost_souls", "Lost Souls"}, {"cherry_petals", "Cherry Petals"},
+            {"planets", "Planets"}, {"snow", "Snow"}, {"crow_flock", "Crow Flock"}, {"red_storm", "Red Storm"}, {"autumn_wind", "Autumn Wind"}};
 
     /** Hovering a card in the menu tries it on for a moment; null = show what is saved. */
     private static final Map<Slot, String> TRY_ON = new HashMap<>();
@@ -120,6 +132,7 @@ public final class Cosmetics {
             case CAPE -> withLocal();
             case MC_CAPE -> MC_CAPES;
             case HEAD -> HEADS;
+            case BACK -> BACKS;
             case AURA -> AURAS;
             case PET -> Pets.LIST;
         };
@@ -131,6 +144,7 @@ public final class Cosmetics {
             case CAPE -> StylesUiConfig.cosCape.startsWith(MC) ? "none" : StylesUiConfig.cosCape;
             case MC_CAPE -> StylesUiConfig.cosCape.startsWith(MC) ? StylesUiConfig.cosCape.substring(MC.length()) : "none";
             case HEAD -> StylesUiConfig.cosHead;
+            case BACK -> StylesUiConfig.cosBack;
             case AURA -> StylesUiConfig.cosAura;
             case PET -> StylesUiConfig.cosPet;
         };
@@ -141,6 +155,7 @@ public final class Cosmetics {
             case CAPE -> StylesUiConfig.cosCape = key;
             case MC_CAPE -> StylesUiConfig.cosCape = "none".equals(key) ? "none" : MC + key;
             case HEAD -> StylesUiConfig.cosHead = key;
+            case BACK -> StylesUiConfig.cosBack = key;
             case AURA -> StylesUiConfig.cosAura = key;
             case PET -> StylesUiConfig.cosPet = key;
         }
@@ -184,7 +199,7 @@ public final class Cosmetics {
         if (StylesUploadServer.ownerFeatures()) {
             return Slot.values();
         }
-        return new Slot[]{Slot.CAPE, Slot.MC_CAPE, Slot.HEAD, Slot.AURA};
+        return new Slot[]{Slot.CAPE, Slot.MC_CAPE, Slot.HEAD, Slot.BACK, Slot.AURA};
     }
 
     public static String current(Slot slot) {
@@ -198,6 +213,7 @@ public final class Cosmetics {
 
     /** The texture on your back right now (own or Mojang cape), or null for your normal one. */
     public static Identifier currentCapeTexture() {
+        CapeSlots.tidy(saved(Slot.CAPE));
         String own = TRY_ON.get(Slot.CAPE);
         String mc = TRY_ON.get(Slot.MC_CAPE);
         if (own == null && mc == null) {
@@ -206,18 +222,32 @@ public final class Cosmetics {
             if (valid(Slot.MC_CAPE, savedMc)) {
                 return mcCape(savedMc);
             }
-            return valid(Slot.CAPE, saved) ? capeTexture(saved) : null;
+            return valid(Slot.CAPE, saved) ? capeTexture(saved, false) : null;
         }
         if (mc != null) {
             return valid(Slot.MC_CAPE, mc) ? mcCape(mc) : null;
         }
-        return valid(Slot.CAPE, own) ? capeTexture(own) : null;
+        if (!valid(Slot.CAPE, own)) {
+            return null;
+        }
+        Identifier trying = capeTexture(own, true);
+        // until the tried one is there you keep the cape you have on
+        String saved = saved(Slot.CAPE);
+        return trying != null || !valid(Slot.CAPE, saved) ? trying : capeTexture(saved, false);
     }
 
     public static void tryOn(Slot slot, String key) {
         TRY_ON.clear();
         if (slot != null) {
             TRY_ON.put(slot, key);
+        }
+    }
+
+    /** try on several at once; null clears */
+    public static void tryOnAll(java.util.Map<Slot, String> items) {
+        TRY_ON.clear();
+        if (items != null) {
+            TRY_ON.putAll(items);
         }
     }
 
@@ -259,6 +289,7 @@ public final class Cosmetics {
         String prefix = switch (slot) {
             case CAPE, MC_CAPE -> "cape_";
             case HEAD -> "head_";
+            case BACK -> "back_";
             case AURA -> "aura_";
             case PET -> "pet_";
         };
@@ -279,7 +310,7 @@ public final class Cosmetics {
     public static final Identifier WHITE = Identifier.of(BaulooStylesClient.MOD_ID, "textures/cosmetics/white.png");
 
     /** The cape texture for a key, or null for none. */
-    public static Identifier capeTexture(String key) {
+    private static Identifier capeTexture(String key, boolean trying) {
         if ("none".equals(key)) {
             return null;
         }
@@ -288,25 +319,25 @@ public final class Cosmetics {
         }
         if (BuiltInCapes.has(key)) {
             try {
-                Identifier built = BuiltInCapes.current(key);
+                Identifier built = BuiltInCapes.current(key, trying);
                 if (built != null) {
                     return built;
                 }
             } catch (Throwable t) {
                 BaulooStylesClient.LOGGER.warn("Cape {} failed: {}", key, t.toString());
             }
-            return Identifier.of(BaulooStylesClient.MOD_ID, "textures/cosmetics/cape/bauloo.png");
+            return trying ? null : Identifier.of(BaulooStylesClient.MOD_ID, "textures/cosmetics/cape/bauloo.png");
         }
         if (key.startsWith(LocalCapes.PREFIX)) {
             try {
-                Identifier local = LocalCapes.current(key);
+                Identifier local = LocalCapes.current(key, trying);
                 if (local != null) {
                     return local;
                 }
             } catch (Throwable t) {
                 BaulooStylesClient.LOGGER.warn("Local cape {} failed: {}", key, t.toString());
             }
-            return Identifier.of(BaulooStylesClient.MOD_ID, "textures/cosmetics/cape/bauloo.png");
+            return trying ? null : Identifier.of(BaulooStylesClient.MOD_ID, "textures/cosmetics/cape/bauloo.png");
         }
         return Identifier.of(BaulooStylesClient.MOD_ID, "textures/cosmetics/cape/" + key + ".png");
     }

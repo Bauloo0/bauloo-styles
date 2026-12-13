@@ -35,9 +35,7 @@ public final class LocalCapes {
     private static Map<String, Entry> entries = Map.of();
     private static String[][] list = new String[0][];
     private static long scanned;
-    private static final Map<String, AnimatedCape> CAPES = new HashMap<>();
     private static final Map<String, AnimatedIcon> ICON_ANIMS = new HashMap<>();
-    private static String active;
 
     private LocalCapes() {
     }
@@ -100,20 +98,13 @@ public final class LocalCapes {
     }
 
     /** The animated texture for a local cape; only one stays in memory at a time. Render thread only. */
-    public static Identifier current(String key) {
+    public static Identifier current(String key, boolean trying) {
         Entry entry = entries.get(key);
         if (entry == null) {
             return null;
         }
-        if (active != null && !active.equals(key)) {
-            AnimatedCape old = CAPES.remove(active);
-            if (old != null) {
-                old.release();
-            }
-        }
-        active = key;
-        AnimatedCape cape = CAPES.computeIfAbsent(key, k -> new AnimatedCape(
-                Identifier.of(BaulooStylesClient.MOD_ID, "cosmetics/local/" + k.substring(PREFIX.length())),
+        java.util.function.Supplier<AnimatedCape> make = () -> new AnimatedCape(
+                Identifier.of(BaulooStylesClient.MOD_ID, "cosmetics/local/" + key.substring(PREFIX.length())),
                 new AnimatedCape.FrameSource() {
                     @Override
                     public int count() {
@@ -124,8 +115,8 @@ public final class LocalCapes {
                     public BufferedImage read(int index) throws IOException {
                         return ImageIO.read(entry.frames().get(index).toFile());
                     }
-                }, entry.fps(), entry.tint()));
-        return cape.current();
+                }, entry.fps(), entry.tint());
+        return trying ? CapeSlots.tried(key, make) : CapeSlots.worn(key, make);
     }
 
     /** A small animated picture for the menu card (80x128). */
